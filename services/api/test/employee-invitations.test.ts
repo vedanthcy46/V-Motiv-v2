@@ -83,6 +83,9 @@ describe('why an email failed', () => {
     expect(classifyEmailError({ name: 'daily_quota_exceeded' })).toBe('PROVIDER_QUOTA_EXCEEDED');
     expect(classifyEmailError({ name: 'rate_limit_exceeded' })).toBe('PROVIDER_RATE_LIMITED');
     expect(classifyEmailError({ name: 'restricted_api_key' })).toBe('PROVIDER_KEY_REJECTED');
+    // What Resend actually answers for a wrong key (seen in the server log): a "validation_error" with status 401.
+    expect(classifyEmailError({ name: 'validation_error', message: 'API key is invalid', statusCode: 401 })).toBe('PROVIDER_KEY_REJECTED');
+    expect(classifyEmailError({ name: 'validation_error', message: 'The vmotiv.in domain is not verified.', statusCode: 403 })).toBe('SENDER_NOT_VERIFIED');
     expect(classifyEmailError({ name: 'invalid_idempotent_request' })).toBe('PROVIDER_IDEMPOTENCY_CONFLICT');
     expect(classifyEmailError({ name: 'something_new', message: 'who knows' })).toBe('EMAIL_SEND_FAILED');
     expect(classifyEmailError(null)).toBe('EMAIL_SEND_FAILED');

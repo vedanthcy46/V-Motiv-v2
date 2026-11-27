@@ -19,14 +19,15 @@ export class EmailSendError extends Error {
   }
 }
 
-/** `name` is Resend's error key (for example "validation_error"); `message` is its human text. */
-export function classifyEmailError(error: { name?: string | null; message?: string | null } | null | undefined): EmailErrorCode {
+/** `name` is Resend's error key (for example "validation_error"), `message` its human text and `statusCode` the HTTP status. */
+export function classifyEmailError(error: { name?: string | null; message?: string | null; statusCode?: number | null } | null | undefined): EmailErrorCode {
   const name = (error?.name ?? '').toLowerCase();
   const message = (error?.message ?? '').toLowerCase();
 
   if (name === 'rate_limit_exceeded') return 'PROVIDER_RATE_LIMITED';
   if (name === 'daily_quota_exceeded' || name === 'monthly_quota_exceeded') return 'PROVIDER_QUOTA_EXCEEDED';
-  if (name === 'missing_api_key' || name === 'invalid_api_key' || name === 'restricted_api_key') return 'PROVIDER_KEY_REJECTED';
+  // A wrong key can arrive named "validation_error", so the 401 status is what identifies it.
+  if (error?.statusCode === 401 || name === 'missing_api_key' || name === 'invalid_api_key' || name === 'restricted_api_key') return 'PROVIDER_KEY_REJECTED';
   if (name === 'invalid_idempotent_request' || name === 'concurrent_idempotent_requests' || name === 'invalid_idempotency_key') return 'PROVIDER_IDEMPOTENCY_CONFLICT';
   if (name === 'application_error' || name === 'internal_server_error') return 'PROVIDER_UNAVAILABLE';
   if (message.includes('suppress')) return 'RECIPIENT_SUPPRESSED';

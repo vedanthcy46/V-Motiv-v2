@@ -10,7 +10,7 @@ const REASONS: Record<string, string> = {
   RESEND_SUPPRESSED: 'The email provider has blocked this address after an earlier bounce or complaint.',
   RESEND_COMPLAINED: 'The recipient marked an email from V MOTIV as spam.',
   RESEND_FAILED: 'The email provider could not deliver the email.',
-  PROVIDER_KEY_REJECTED: 'The email provider rejected the API key. Ask the technical team to check it.',
+  PROVIDER_KEY_REJECTED: 'The email provider rejected the API key, so no email can be sent. Ask the technical team to replace it, then send again.',
   PROVIDER_QUOTA_EXCEEDED: 'The email sending limit for today or this month has been reached.',
   PROVIDER_RATE_LIMITED: 'Too many emails at once. It will be tried again automatically.',
   PROVIDER_IDEMPOTENCY_CONFLICT: 'The provider already has a different email under the same send key. Use “Send again”.',
