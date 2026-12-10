@@ -56,7 +56,36 @@ export async function detectPipelineTrouble(db: Db, now = new Date()): Promise<b
   return true;
 }
 
+export async function detectUnassignedCriticalSafetyCases(db: Db, now = new Date()): Promise<number> {
+  if (!(db as any).moderationCase?.findMany) return 0;
+  const cases = await db.moderationCase.findMany({
+    where: {
+      priority: 'CRITICAL',
+      status: { in: ['NEW', 'TRIAGED'] },
+      assignedEmployeeId: null,
+      createdAt: { lt: new Date(now.getTime() - 15 * 60_000), gt: new Date(now.getTime() - 7 * 86_400_000) },
+    },
+    select: { id: true, caseNumber: true, riskCategory: true },
+    take: MAX_PER_RUN,
+    orderBy: { createdAt: 'asc' },
+  });
+  for (const c of cases) {
+    await enqueueDomainEvent(db, {
+      eventType: 'CONNECT_SAFETY_CASE_UNASSIGNED',
+      aggregateId: c.id,
+      payload: { referenceCode: c.caseNumber, reasonCode: c.riskCategory },
+    });
+  }
+  return cases.length;
+}
+
 export async function runDetectors(db: Db, now = new Date()) {
-  const [unassigned, followUps, rentals, trouble] = await Promise.all([detectUnassignedLeads(db, now), detectFollowUpsDue(db, now), detectRentals(db, now), detectPipelineTrouble(db, now)]);
-  return { unassigned, followUps, rentals, pipelineTrouble: trouble };
+  const [unassigned, followUps, rentals, trouble, safetyUnassigned] = await Promise.all([
+    detectUnassignedLeads(db, now),
+    detectFollowUpsDue(db, now),
+    detectRentals(db, now),
+    detectPipelineTrouble(db, now),
+    detectUnassignedCriticalSafetyCases(db, now),
+  ]);
+  return { unassigned, followUps, rentals, pipelineTrouble: trouble, safetyUnassigned };
 }

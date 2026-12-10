@@ -21,7 +21,7 @@ const ALLOWED: Record<NotificationModule, RegExp[]> = {
     /^\/payments$/, /^\/payouts$/, /^\/refunds$/, /^\/seller-settlements$/, /^\/reconciliation$/,
   ],
   ADMIN: [
-    new RegExp(`^/approvals/${ID}$`), new RegExp(`^/incidents/${ID}$`), /^\/approvals$/, /^\/incidents$/, /^\/health$/, /^\/activity-monitor$/,
+    new RegExp(`^/approvals/${ID}$`), new RegExp(`^/incidents/${ID}$`), new RegExp(`^/safety-connect/${ID}$`), /^\/approvals$/, /^\/incidents$/, /^\/safety-connect$/, /^\/health$/, /^\/activity-monitor$/,
   ],
   INSPECTION: [new RegExp(`^/inspections/${ID}$`), new RegExp(`^/reviews/${ID}$`), /^\/reviews$/, /^\/inspections$/],
 };

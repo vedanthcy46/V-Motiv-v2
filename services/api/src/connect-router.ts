@@ -65,6 +65,44 @@ const callRequestSchema = z.object({
   consentGiven: z.literal(true),
   mode: z.enum(['VOICE', 'CHAT']).optional().default('VOICE'),
   initialMessage: z.string().trim().max(500).optional(),
+  recordingRequested: z.boolean().optional(),
+  visitorRecordingConsent: z.enum(['GRANTED', 'DENIED', 'NOT_REQUESTED']).optional(),
+  deviceId: z.string().trim().max(120).optional(),
+}).strict();
+
+const sessionOpenSchema = z.object({
+  channel: z.enum(['CHAT', 'VOICE_CALL', 'ALERT']).optional().default('CHAT'),
+  deviceId: z.string().trim().max(120).optional(),
+}).strict();
+
+const abuseReportSchema = z.object({
+  callSessionId: uuid.optional(),
+  communicationSessionId: uuid.optional(),
+  vehicleId: uuid.optional(),
+  category: z.enum([
+    'HARASSMENT',
+    'THREATENING_BEHAVIOUR',
+    'FRAUD_OR_SCAM',
+    'SUSPICIOUS_PAYMENT_REQUEST',
+    'SPAM',
+    'INAPPROPRIATE_MESSAGES',
+    'UNWANTED_CALLS',
+    'PRIVACY_VIOLATION',
+    'OTHER',
+  ]),
+  description: z.string().trim().max(2000).optional(),
+  alsoBlock: z.boolean().optional().default(false),
+}).strict();
+
+const blockSchema = z.object({
+  callSessionId: uuid.optional(),
+  communicationSessionId: uuid.optional(),
+  vehicleId: uuid.optional(),
+  reason: z.string().trim().max(500).optional(),
+}).strict();
+
+const recordingConsentSchema = z.object({
+  decision: z.enum(['GRANTED', 'DENIED', 'REVOKED']),
 }).strict();
 
 const callDecisionSchema = z.object({ decision: z.enum(['ACCEPT', 'DECLINE']) }).strict();
@@ -245,6 +283,37 @@ export function createConnectCustomerRouter(deps: {
     try { const identity = res.locals.identity as Identity; res.json(await deps.store.issueOwnerRealtimeTicket(identity.uid, uuid.parse(req.params.callSessionId))); } catch (e) { next(e); }
   });
 
+  router.post('/connect/calls/:callSessionId/recording-consent', auth, async (req, res, next) => {
+    try {
+      const identity = res.locals.identity as Identity;
+      const callSessionId = uuid.parse(req.params.callSessionId);
+      const input = parse(recordingConsentSchema, req.body);
+      res.json(await deps.store.recordOwnerRecordingConsent(identity.uid, callSessionId, input.decision));
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  router.post('/connect/reports', auth, async (req, res, next) => {
+    try {
+      const identity = res.locals.identity as Identity;
+      const input = parse(abuseReportSchema, req.body);
+      res.status(201).json(await deps.store.reportOwnerCommunication(identity.uid, input));
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  router.post('/connect/blocks', auth, async (req, res, next) => {
+    try {
+      const identity = res.locals.identity as Identity;
+      const input = parse(blockSchema, req.body);
+      res.status(201).json(await deps.store.blockOwnerParticipant(identity.uid, input));
+    } catch (e) {
+      next(e);
+    }
+  });
+
   return router;
 }
 
@@ -293,10 +362,45 @@ export function createConnectPublicRouter(deps: { store: PrismaConnectStore; ver
     }
   });
 
+  router.post('/:token/sessions', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const input = parse(sessionOpenSchema, req.body || {});
+      const guestSessionToken = typeof req.headers['x-connect-session-token'] === 'string'
+        ? req.headers['x-connect-session-token']
+        : undefined;
+      res.status(201).json(
+        await deps.store.openPublicSession(token.parse(req.params.token), {
+          channel: input.channel,
+          visitorIp: req.ip,
+          deviceId: input.deviceId,
+          userAgent: req.headers['user-agent'],
+          guestSessionToken,
+          viewerUid: await viewerUid(req),
+        }),
+      );
+    } catch (e) {
+      next(e);
+    }
+  });
+
   router.post('/:token/call-requests', async (req: Request, res: Response, next: NextFunction) => {
     try {
       const input = parse(callRequestSchema, req.body);
-      res.status(201).json(await deps.store.requestPublicCall(token.parse(req.params.token), req.ip, input, await viewerUid(req)));
+      const guestSessionToken = typeof req.headers['x-connect-session-token'] === 'string'
+        ? req.headers['x-connect-session-token']
+        : undefined;
+      res.status(201).json(
+        await deps.store.requestPublicCall(
+          token.parse(req.params.token),
+          req.ip,
+          {
+            ...input,
+            guestSessionToken,
+            userAgent: req.headers['user-agent'],
+          },
+          await viewerUid(req),
+        ),
+      );
     } catch (e) {
       next(e);
     }
@@ -305,10 +409,78 @@ export function createConnectPublicRouter(deps: { store: PrismaConnectStore; ver
     try { const { after } = parse(signalCursorSchema, req.query); res.json(await deps.store.listPublicCallSignals(token.parse(req.params.token), uuid.parse(req.params.callSessionId), after ? new Date(after) : undefined)); } catch (e) { next(e); }
   });
   router.post('/:token/calls/:callSessionId/signals', async (req, res, next) => {
-    try { const input = parse(callSignalSchema, req.body); res.status(201).json(await deps.store.addPublicCallSignal(token.parse(req.params.token), uuid.parse(req.params.callSessionId), input.kind, input.payload)); } catch (e) { next(e); }
+    try {
+      const input = parse(callSignalSchema, req.body);
+      const guestSessionToken = typeof req.headers['x-connect-session-token'] === 'string'
+        ? req.headers['x-connect-session-token']
+        : undefined;
+      res.status(201).json(
+        await deps.store.addPublicCallSignal(
+          token.parse(req.params.token),
+          uuid.parse(req.params.callSessionId),
+          input.kind,
+          input.payload,
+          { guestSessionToken, visitorIp: req.ip, viewerUid: await viewerUid(req) },
+        ),
+      );
+    } catch (e) {
+      next(e);
+    }
   });
   router.post('/:token/calls/:callSessionId/realtime-ticket', async (req, res, next) => {
     try { res.json(await deps.store.issuePublicRealtimeTicket(token.parse(req.params.token), uuid.parse(req.params.callSessionId))); } catch (e) { next(e); }
+  });
+  router.post('/:token/calls/:callSessionId/recording-consent', async (req, res, next) => {
+    try {
+      const input = parse(recordingConsentSchema, req.body);
+      const guestSessionToken = typeof req.headers['x-connect-session-token'] === 'string'
+        ? req.headers['x-connect-session-token']
+        : undefined;
+      res.json(
+        await deps.store.recordPublicRecordingConsent(
+          token.parse(req.params.token),
+          uuid.parse(req.params.callSessionId),
+          input.decision,
+          guestSessionToken,
+        ),
+      );
+    } catch (e) {
+      next(e);
+    }
+  });
+  router.post('/:token/reports', async (req, res, next) => {
+    try {
+      const input = parse(abuseReportSchema, req.body);
+      const guestSessionToken = typeof req.headers['x-connect-session-token'] === 'string'
+        ? req.headers['x-connect-session-token']
+        : undefined;
+      res.status(201).json(
+        await deps.store.reportPublicCommunication(token.parse(req.params.token), {
+          ...input,
+          guestSessionToken,
+          viewerUid: await viewerUid(req),
+        }),
+      );
+    } catch (e) {
+      next(e);
+    }
+  });
+  router.post('/:token/blocks', async (req, res, next) => {
+    try {
+      const input = parse(blockSchema, req.body);
+      const guestSessionToken = typeof req.headers['x-connect-session-token'] === 'string'
+        ? req.headers['x-connect-session-token']
+        : undefined;
+      res.status(201).json(
+        await deps.store.blockPublicParticipant(token.parse(req.params.token), {
+          ...input,
+          guestSessionToken,
+          viewerUid: await viewerUid(req),
+        }),
+      );
+    } catch (e) {
+      next(e);
+    }
   });
   return router;
 }

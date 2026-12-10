@@ -405,7 +405,9 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
           setNotificationsOpen(false);
           const selling = /^vmotiv:\/\/selling\/([a-zA-Z0-9-]+)$/.exec(n.deepLink || '');
           const vehicle = /^vmotiv:\/\/vehicles\/([a-zA-Z0-9-]+)$/.exec(n.deepLink || '');
-          if (selling) root?.navigate('SellingRequestDetails', { leadId: selling[1] });
+          const isConnect = (n.eventType || '').startsWith('CONNECT') || (n.deepLink || '').includes('garage');
+          if (isConnect) navigation.navigate('Garage');
+          else if (selling) root?.navigate('SellingRequestDetails', { leadId: selling[1] });
           else if (vehicle) root?.navigate('Vehicle', { listingId: vehicle[1] });
           else if (openAppLink(n.deepLink)) return;
           else navigation.navigate('Activity');

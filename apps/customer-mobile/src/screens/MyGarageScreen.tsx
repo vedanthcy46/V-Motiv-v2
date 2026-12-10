@@ -73,9 +73,12 @@ import {
   revokeConnectQR,
   requestConnectSticker,
   markConnectAlertRead,
+  reportOwnerConnectAbuse,
+  blockOwnerConnectParticipant,
   type GarageConnectInfo,
   type ConnectNotificationItem,
 } from '../services/connect-api';
+import { ConnectSafetyModal } from '../components/ConnectSafetyModal';
 import {
   CAR_COLOURS,
   QUICK_YEARS,
@@ -121,6 +124,7 @@ export function MyGarageScreen() {
   const [stickerUrl, setStickerUrl] = useState<string | null>(null);
   const [stickerImageUrl, setStickerImageUrl] = useState<string | null>(null);
   const [connectSubmitting, setConnectSubmitting] = useState(false);
+  const [safetyModalVisible, setSafetyModalVisible] = useState(false);
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryCity, setDeliveryCity] = useState('');
   const [deliveryPincode, setDeliveryPincode] = useState('');
@@ -413,19 +417,7 @@ export function MyGarageScreen() {
   };
 
   const handleReportConnectAbuse = () => {
-    Alert.alert(
-      'Report Passerby Abuse / Harassment',
-      'Our 24/7 Trust & Safety team reviews reported scans. If a visitor is misusing the QR code, their IP and access will be permanently blocked from contacting you.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Submit Safety Report',
-          onPress: () => {
-            Alert.alert('Report Received', 'Thank you. Our Trust & Safety team is reviewing recent activity on this QR code.');
-          },
-        },
-      ]
-    );
+    setSafetyModalVisible(true);
   };
 
   useEffect(() => {
@@ -1819,6 +1811,33 @@ export function MyGarageScreen() {
         ) : null}
       </View>
     </Modal>
+
+    <ConnectSafetyModal
+      visible={safetyModalVisible}
+      onClose={() => setSafetyModalVisible(false)}
+      title="Report or Block QR Activity"
+      onSubmitReport={async ({ category, description, alsoBlock }) => {
+        if (!activeConnectVehicle) return;
+        const res = await reportOwnerConnectAbuse({
+          vehicleId: activeConnectVehicle.id,
+          category,
+          description,
+          alsoBlock,
+        });
+        Alert.alert(
+          'Safety Report Submitted',
+          `${res.blocked ? 'Participant blocked immediately. ' : ''}Trust & Safety reference: ${res.caseNumber || res.reportId}.`,
+        );
+      }}
+      onBlockOnly={async () => {
+        if (!activeConnectVehicle) return;
+        const res = await blockOwnerConnectParticipant({
+          vehicleId: activeConnectVehicle.id,
+          reason: 'Blocked by owner from My Garage',
+        });
+        Alert.alert('Contact Blocked', res.message);
+      }}
+    />
     </View>
   );
 }

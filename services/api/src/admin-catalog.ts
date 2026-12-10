@@ -61,6 +61,15 @@ export const permissionCatalog = {
   'finance.payout.execute': 'Record the bank payment for an approved payout (bank reference and evidence) and confirm it.',
   'finance.payout.verify': 'Independently record financial evidence and verify a payout.',
   'finance.audit.read': 'Read authorized finance workflow audit events.',
+  'connect.safety.dashboard': 'View V MOTIV Connect anonymous communication safety dashboard metrics and metadata.',
+  'connect.session.read': 'View communication session metadata, call lifecycle records, and risk scores.',
+  'connect.message.read': 'Decrypt and review flagged or reported Connect message content with audited justification.',
+  'connect.recording.read': 'Access consented call recordings through short-lived signed references with audited justification.',
+  'connect.case.read': 'View Connect abuse reports, safety alerts, and moderation cases.',
+  'connect.case.manage': 'Assign moderation cases, add notes, issue warnings, apply temporary restrictions, and resolve false positives.',
+  'connect.case.escalate': 'Suspend communication sessions, block QR contact relationships, and decide escalations or appeals.',
+  'connect.policy.manage': 'Configure Connect safety thresholds, late-night hours, and data retention policies.',
+  'connect.audit.read': 'Read immutable Connect safety access and moderation audit logs.',
 } as const;
 
 export type PermissionKey = keyof typeof permissionCatalog;
@@ -83,11 +92,11 @@ export const roleCatalog: Record<EmployeeRole, RoleDefinition> = {
   },
   ADMIN: {
     name: 'Administrator', description: 'Routine employee onboarding, configuration, support and business oversight.', privileged: true,
-    permissions: ['admin.portal.access', 'employee.read', 'employee.invite', 'employee.update', 'employee.suspend', 'role.read', 'role.assign', 'branch.read', 'branch.manage', 'approval.read', 'support.read', 'support.assign', 'support.respond', 'support.escalate', 'audit.read', 'export.create', 'email.delivery.read', 'policy.read', 'policy.propose', 'system.health.read', 'business.oversight.read', 'masterdata.read', 'masterdata.manage', 'privacy.request.manage', 'announcement.manage'],
+    permissions: ['admin.portal.access', 'employee.read', 'employee.invite', 'employee.update', 'employee.suspend', 'role.read', 'role.assign', 'branch.read', 'branch.manage', 'approval.read', 'support.read', 'support.assign', 'support.respond', 'support.escalate', 'audit.read', 'export.create', 'email.delivery.read', 'policy.read', 'policy.propose', 'system.health.read', 'business.oversight.read', 'masterdata.read', 'masterdata.manage', 'privacy.request.manage', 'announcement.manage', 'connect.safety.dashboard', 'connect.session.read', 'connect.case.read', 'connect.case.manage', 'connect.case.escalate', 'connect.policy.manage', 'connect.audit.read'],
   },
   SECURITY_ADMIN: {
     name: 'Security Administrator', description: 'Identity security, access review and security incident oversight.', privileged: true,
-    permissions: ['admin.portal.access', 'employee.read', 'employee.suspend', 'role.read', 'role.assign.privileged', 'approval.read', 'approval.decide', 'audit.read', 'audit.export', 'system.health.read'],
+    permissions: ['admin.portal.access', 'employee.read', 'employee.suspend', 'role.read', 'role.assign.privileged', 'approval.read', 'approval.decide', 'audit.read', 'audit.export', 'system.health.read', 'connect.safety.dashboard', 'connect.session.read', 'connect.case.read', 'connect.case.escalate', 'connect.audit.read'],
   },
   SUPPORT_ADMIN: {
     name: 'Support Administrator', description: 'Customer support governance and escalations.', privileged: false,
@@ -95,7 +104,7 @@ export const roleCatalog: Record<EmployeeRole, RoleDefinition> = {
   },
   AUDIT_VIEWER: {
     name: 'Audit Viewer', description: 'Read-only compliance and audit access.', privileged: true,
-    permissions: ['admin.portal.access', 'employee.read', 'role.read', 'branch.read', 'approval.read', 'audit.read', 'system.health.read', 'business.oversight.read'],
+    permissions: ['admin.portal.access', 'employee.read', 'role.read', 'branch.read', 'approval.read', 'audit.read', 'system.health.read', 'business.oversight.read', 'connect.safety.dashboard', 'connect.session.read', 'connect.case.read', 'connect.audit.read'],
   },
   SALES_EXECUTIVE: { name: 'Sales Executive', description: 'Customer sales and acquisition workflows.', privileged: false, permissions: [] },
   INSPECTOR: { name: 'Inspector', description: 'Assigned vehicle inspection execution.', privileged: false, permissions: ['inspection.assignment.read_own', 'inspection.start', 'inspection.answer.write', 'inspection.defect.write', 'inspection.media.capture', 'inspection.media.upload', 'inspection.report.submit', 'inspection.report.read_own', 'inspection.report.revise', 'inspection.template.read'] },
@@ -115,6 +124,18 @@ export const roleCatalog: Record<EmployeeRole, RoleDefinition> = {
   RENTAL_MANAGER: { name: 'Rental Operations Manager', description: 'Advance car rental fleet, reservations, pricing and operations oversight.', privileged: true, permissions: [] },
   RENTAL_DISPATCH: { name: 'Rental Dispatch Officer', description: 'Pickup handover custody, driver license verification, and return inspection.', privileged: false, permissions: [] },
   RENTAL_FLEET_OFFICER: { name: 'Rental Fleet Officer', description: 'Fleet maintenance scheduling, turnaround buffers, and vehicle compliance management.', privileged: false, permissions: [] },
+  COMMUNICATION_MODERATOR: {
+    name: 'Communication Moderator',
+    description: 'Investigates flagged anonymous communications, reviews permitted content with audit justification, and applies moderation controls.',
+    privileged: true,
+    permissions: ['admin.portal.access', 'connect.safety.dashboard', 'connect.session.read', 'connect.message.read', 'connect.case.read', 'connect.case.manage', 'connect.audit.read'],
+  },
+  SENIOR_SAFETY_REVIEWER: {
+    name: 'Senior Safety Reviewer',
+    description: 'Reviews critical escalations, appeals, consented call recordings, and permanent QR relationship blocks.',
+    privileged: true,
+    permissions: ['admin.portal.access', 'connect.safety.dashboard', 'connect.session.read', 'connect.message.read', 'connect.recording.read', 'connect.case.read', 'connect.case.manage', 'connect.case.escalate', 'connect.audit.read'],
+  },
 };
 
 type CatalogClient = Pick<PrismaClient, 'permission' | 'role' | 'rolePermission'> | Prisma.TransactionClient;

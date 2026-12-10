@@ -2,12 +2,17 @@ import { PrismaClient, Prisma } from '@prisma/client';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
-import QRCode from 'qrcode';
 import { HttpError } from './errors.js';
+import { generateBrandedConnectQrPng } from './connect-qr.js';
 import type { NotificationService } from './notification/notification-service.js';
 import { isCloudinaryConfigured, uploadToCloudinary } from './cloudinary.js';
 import { issueRealtimeTicket } from './connect-realtime.js';
 import { readContactPreferences, withContactPreferences, type ConnectContactPreferences } from './connect-preferences.js';
+import { ConnectGatewayService } from './connect-safety/gateway-service.js';
+import { analyzeCommunicationContent } from './connect-safety/content-analyzer.js';
+import { loadConnectSafetyPolicy } from './connect-safety/policy.js';
+import { hmacSignal, sha256Hex } from './connect-safety/crypto.js';
+import type { AbuseReportCategory } from '@prisma/client';
 
 export function sha256(text: string): string {
   if (typeof text !== 'string') return '';
@@ -76,13 +81,7 @@ export async function uploadConnectStickerAsset(publicUrl: string): Promise<Stic
     throw new HttpError(503, 'CONNECT_STICKER_STORAGE_UNAVAILABLE');
   }
   try {
-    const png = await QRCode.toBuffer(publicUrl, {
-      type: 'png',
-      width: 1024,
-      margin: 3,
-      errorCorrectionLevel: 'M',
-      color: { dark: '#061A38', light: '#FFFFFFFF' },
-    });
+    const png = generateBrandedConnectQrPng(publicUrl, { size: 1024 });
     const uploaded = await uploadToCloudinary({
       buffer: png,
       folder: 'vmotiv/connect-stickers',
@@ -100,11 +99,15 @@ export async function uploadConnectStickerAsset(publicUrl: string): Promise<Stic
 }
 
 export class PrismaConnectStore {
+  public readonly safety: ConnectGatewayService;
+
   constructor(
     private readonly db: PrismaClient,
     private readonly notificationService?: NotificationService,
     private readonly uploadStickerAsset: (publicUrl: string) => Promise<StickerAsset> = uploadConnectStickerAsset,
-  ) { }
+  ) {
+    this.safety = new ConnectGatewayService(db, notificationService);
+  }
 
   private async assertVehicleOwnership(userId: string, vehicleId: string) {
     const user = await this.db.user.findFirst({ where: { firebaseUid: userId }, select: { id: true } });
@@ -381,6 +384,7 @@ export class PrismaConnectStore {
     }
 
     const preferences = readContactPreferences(link.metadata);
+    const policy = await loadConnectSafetyPolicy(this.db);
     return {
       active: true,
       // Lets the app tell an owner scanning their own car that they cannot call or message themselves.
@@ -393,7 +397,43 @@ export class PrismaConnectStore {
         messagingEnabled: preferences.messagingEnabled,
         callingEnabled: preferences.callingEnabled,
       },
+      safetyNotice: policy.recording.noticeText,
+      recordingPolicy: {
+        recordingEnabled: policy.recording.enabled,
+        requireDualConsent: policy.recording.requireDualConsent,
+        consentVersion: policy.recording.consentVersion,
+      },
     };
+  }
+
+  /** Creates or resumes an accountable public CommunicationSession with guest token & monitoring disclosure. */
+  async openPublicSession(
+    rawToken: string,
+    input: {
+      channel?: 'CHAT' | 'VOICE_CALL' | 'ALERT';
+      visitorIp?: string;
+      deviceId?: string;
+      userAgent?: string;
+      guestSessionToken?: string;
+      viewerUid?: string;
+    },
+  ) {
+    const link = await this.db.customerGarageConnectLink.findFirst({
+      where: { qrTokenHash: sha256(rawToken), status: 'ACTIVE' },
+    });
+    if (!link) throw new HttpError(404, 'CONNECT_STICKER_NOT_FOUND');
+    return this.safety.openOrResumeSession({
+      link,
+      channel: input.channel || 'CHAT',
+      actor: {
+        viewerUid: input.viewerUid,
+        visitorIp: input.visitorIp,
+        deviceId: input.deviceId,
+        userAgent: input.userAgent,
+        guestSessionToken: input.guestSessionToken,
+      },
+      consentAccepted: true,
+    });
   }
 
   async uploadPublicAlertPhoto(rawToken: string, base64Data: string, mimeType = 'image/jpeg') {
@@ -466,6 +506,28 @@ export class PrismaConnectStore {
       }
     }
 
+    const alertText = input.message?.trim() || '';
+    if (alertText) {
+      const scan = analyzeCommunicationContent(alertText);
+      if (scan.recommendedDecision === 'BLOCK') {
+        const session = await this.safety.openOrResumeSession({
+          link,
+          channel: 'ALERT',
+          actor: { visitorIp: input.visitorIp },
+        }).catch(() => null);
+        if (session) {
+          await this.safety.processChatMessage({
+            sessionId: session.sessionId,
+            senderRole: 'VISITOR',
+            guestSessionToken: session.guestSessionToken ?? undefined,
+            text: alertText,
+            visitorIp: input.visitorIp,
+          }).catch(() => undefined);
+        }
+        throw new HttpError(403, 'ALERT_BLOCKED_SAFETY_POLICY', scan.warningBanner || 'This alert was blocked by V MOTIV safety controls.');
+      }
+    }
+
     const record = await this.db.connectNotificationReference.create({
       data: {
         linkId: link.id,
@@ -473,9 +535,9 @@ export class PrismaConnectStore {
         vehicleId: link.vehicleId,
         eventType: 'CONNECT_OWNER_ALERT_CREATED',
         reason: input.reason,
-        messagePreview: input.message?.trim().slice(0, 300) || null,
+        messagePreview: alertText.slice(0, 300) || null,
         photoUrls: resolvedPhotoUrls.length ? resolvedPhotoUrls : undefined,
-        visitorIpHash: input.visitorIp ? sha256(input.visitorIp).slice(0, 16) : null,
+        visitorIpHash: hmacSignal(input.visitorIp) || (input.visitorIp ? sha256(input.visitorIp).slice(0, 16) : null),
       },
     });
 
@@ -501,7 +563,15 @@ export class PrismaConnectStore {
   async requestPublicCall(
     rawToken: string,
     visitorIp?: string,
-    options?: { mode?: 'VOICE' | 'CHAT'; initialMessage?: string },
+    options?: {
+      mode?: 'VOICE' | 'CHAT';
+      initialMessage?: string;
+      guestSessionToken?: string;
+      deviceId?: string;
+      userAgent?: string;
+      recordingRequested?: boolean;
+      visitorRecordingConsent?: 'GRANTED' | 'DENIED' | 'NOT_REQUESTED';
+    },
     viewerUid?: string,
   ) {
     const link = await this.db.customerGarageConnectLink.findFirst({
@@ -520,6 +590,20 @@ export class PrismaConnectStore {
     const preferences = readContactPreferences(link.metadata);
     if (isChat && !preferences.messagingEnabled) throw new HttpError(403, 'CONNECT_MESSAGING_DISABLED');
     if (!isChat && !preferences.callingEnabled) throw new HttpError(403, 'CONNECT_CALLING_DISABLED');
+
+    // Open or resume an accountable CommunicationSession (checks relationship blocks & guest limits)
+    const commSession = await this.safety.openOrResumeSession({
+      link,
+      channel: isChat ? 'CHAT' : 'VOICE_CALL',
+      actor: {
+        viewerUid,
+        visitorIp,
+        deviceId: options?.deviceId,
+        userAgent: options?.userAgent,
+        guestSessionToken: options?.guestSessionToken,
+      },
+      consentAccepted: true,
+    });
 
     // Auto-expire stale RINGING/ACCEPTED calls so a stuck previous session
     // never blocks new requests forever. Calls older than the TTL are
@@ -541,6 +625,14 @@ export class PrismaConnectStore {
     });
     if (existing) {
       if (isChat && initialText) {
+        await this.safety.processChatMessage({
+          sessionId: commSession.sessionId,
+          senderRole: 'VISITOR',
+          senderUserId: viewerUid,
+          guestSessionToken: commSession.guestSessionToken ?? options?.guestSessionToken,
+          text: initialText,
+          visitorIp,
+        });
         try {
           await this.db.connectCallSignal.create({
             data: {
@@ -554,7 +646,17 @@ export class PrismaConnectStore {
           if (e?.code !== 'P2021') throw e;
         }
       }
-      return { callSessionId: existing.callSessionId, status: existing.status, alreadyPending: true };
+      return {
+        callSessionId: existing.callSessionId,
+        status: existing.status,
+        alreadyPending: true,
+        sessionId: commSession.sessionId,
+        sessionReference: commSession.sessionReference,
+        guestSessionToken: commSession.guestSessionToken,
+        verificationRequired: commSession.verificationRequired,
+        monitoringNotice: commSession.monitoringNotice,
+        recordingPolicy: commSession.recordingPolicy,
+      };
     }
 
     // Ringing or messaging an owner is rationed per vehicle and per kind (call or chat): by default 3 per hour. Re-opening a request
@@ -568,6 +670,17 @@ export class PrismaConnectStore {
       const waitMinutes = Math.max(1, Math.ceil((recent[0]!.createdAt.getTime() + windowMinutes * 60_000 - Date.now()) / 60_000));
       const what = isChat ? 'chats' : 'calls';
       throw new HttpError(429, 'CONNECT_CALL_LIMIT_REACHED', `This owner has already been ${isChat ? 'messaged' : 'called'} ${limit} times in the last ${windowMinutes === 60 ? 'hour' : `${windowMinutes} minutes`}. To avoid disturbing them, please try again in about ${waitMinutes} minute${waitMinutes === 1 ? '' : 's'}, or send a quick alert instead of more ${what}.`);
+    }
+
+    if (isChat && initialText) {
+      await this.safety.processChatMessage({
+        sessionId: commSession.sessionId,
+        senderRole: 'VISITOR',
+        senderUserId: viewerUid,
+        guestSessionToken: commSession.guestSessionToken ?? options?.guestSessionToken,
+        text: initialText,
+        visitorIp,
+      });
     }
 
     const callSessionId = crypto.randomUUID();
@@ -590,7 +703,7 @@ export class PrismaConnectStore {
           reason: isChat ? 'CHAT_REQUEST' : 'CALL_REQUEST',
           messagePreview: initialText || (isChat ? 'A passerby started a private chat.' : 'A passerby is requesting a privacy-protected call.'),
           callSessionId,
-          visitorIpHash: visitorIp ? sha256(visitorIp).slice(0, 16) : null,
+          visitorIpHash: hmacSignal(visitorIp) || (visitorIp ? sha256(visitorIp).slice(0, 16) : null),
         },
       });
       if (isChat && initialText) {
@@ -610,6 +723,18 @@ export class PrismaConnectStore {
       return [createdCall];
     });
 
+    // Capture full call lifecycle & run call-frequency risk engine
+    await this.safety.initiateCallWithSafety({
+      sessionId: commSession.sessionId,
+      legacyCallRefId: call.id,
+      callSessionId,
+      callerReference: commSession.participantReference,
+      receiverReference: commSession.recipientReference,
+      recordingRequested: options?.recordingRequested,
+      visitorRecordingConsent: options?.visitorRecordingConsent,
+      actorIp: visitorIp,
+    });
+
     await this.dispatchOwnerNotification({
       type: 'CONNECT_CALL_REQUESTED',
       userId: link.userId,
@@ -625,7 +750,17 @@ export class PrismaConnectStore {
       callSessionId,
     });
 
-    return { callSessionId, status: 'RINGING', alreadyPending: false };
+    return {
+      callSessionId,
+      status: 'RINGING',
+      alreadyPending: false,
+      sessionId: commSession.sessionId,
+      sessionReference: commSession.sessionReference,
+      guestSessionToken: commSession.guestSessionToken,
+      verificationRequired: commSession.verificationRequired,
+      monitoringNotice: commSession.monitoringNotice,
+      recordingPolicy: commSession.recordingPolicy,
+    };
   }
 
   async listIncomingCalls(userId: string) {
@@ -683,6 +818,13 @@ export class PrismaConnectStore {
 
     const status = decision === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
     const updated = await this.db.connectCallSessionReference.update({ where: { id: call.id }, data: { status } });
+    await this.safety.recordCallTransition({
+      legacyCallSessionId: callSessionId,
+      eventType: decision === 'ACCEPT' ? 'CALL_ANSWERED' : 'CALL_REJECTED',
+      actorReference: `OWN-${internalUserId.slice(0, 12)}`,
+      endedByRole: decision === 'DECLINE' ? 'OWNER' : undefined,
+      endReason: decision === 'DECLINE' ? 'Declined by vehicle owner' : undefined,
+    });
     await this.db.connectIntegrationAuditEvent.create({
       data: {
         userId: internalUserId,
@@ -703,6 +845,13 @@ export class PrismaConnectStore {
     });
     if (!call) throw new HttpError(404, 'CONNECT_CALL_NOT_FOUND');
     await this.db.connectCallSessionReference.update({ where: { id: call.id }, data: { status: 'CLOSED' } });
+    await this.safety.recordCallTransition({
+      legacyCallSessionId: callSessionId,
+      eventType: 'CALL_ENDED',
+      actorReference: `OWN-${internalUserId.slice(0, 12)}`,
+      endedByRole: 'OWNER',
+      endReason: reason || 'Closed by owner',
+    });
     try {
       await this.db.connectCallSignal.create({
         data: {
@@ -718,7 +867,13 @@ export class PrismaConnectStore {
     return { callSessionId, status: 'CLOSED' };
   }
 
-  async addPublicCallSignal(rawToken: string, callSessionId: string, kind: string, payload: Record<string, unknown>) {
+  async addPublicCallSignal(
+    rawToken: string,
+    callSessionId: string,
+    kind: string,
+    payload: Record<string, unknown>,
+    options?: { guestSessionToken?: string; visitorIp?: string; viewerUid?: string },
+  ) {
     const link = await this.db.customerGarageConnectLink.findFirst({
       where: { qrTokenHash: sha256(rawToken), status: 'ACTIVE' },
       include: { vehicle: { select: { year: true, make: true, model: true } } },
@@ -728,8 +883,47 @@ export class PrismaConnectStore {
     if (!['RINGING', 'ACCEPTED'].includes(call.status)) throw new HttpError(409, 'CONNECT_CALL_CLOSED');
     if (kind === 'CHAT' && link && !readContactPreferences(link.metadata).messagingEnabled) throw new HttpError(403, 'CONNECT_MESSAGING_DISABLED');
 
+    // Look up associated CommunicationSession when safety tables are live
+    let safetySession: { id: string; sessionTokenHash: string } | null = null;
+    if (this.safety.isSafetySchemaAvailable()) {
+      const commCall = await this.db.communicationCallRecord.findFirst({
+        where: { legacyCallRefId: call.id },
+        include: { session: { select: { id: true, sessionTokenHash: true } } },
+      });
+      if (commCall?.session) {
+        safetySession = commCall.session;
+        if (options?.guestSessionToken && sha256Hex(options.guestSessionToken) !== safetySession.sessionTokenHash) {
+          throw new HttpError(403, 'SESSION_TOKEN_MISMATCH', 'Session credential does not match this call.');
+        }
+      }
+    }
+
+    let chatSafetyResult: { warningBanner: string | null; riskScore: number; deliveryStatus: string } | null = null;
+    if (kind === 'CHAT' && typeof payload.text === 'string' && safetySession) {
+      const processed = await this.safety.processChatMessage({
+        sessionId: safetySession.id,
+        senderRole: 'VISITOR',
+        senderUserId: options?.viewerUid,
+        guestSessionToken: options?.guestSessionToken,
+        text: String(payload.text),
+        visitorIp: options?.visitorIp,
+      });
+      chatSafetyResult = {
+        warningBanner: processed.warningBanner,
+        riskScore: processed.riskScore,
+        deliveryStatus: processed.deliveryStatus,
+      };
+    }
+
     if (kind === 'HANGUP' || kind === 'CLOSE') {
       await this.db.connectCallSessionReference.update({ where: { id: call.id }, data: { status: 'CLOSED' } });
+      await this.safety.recordCallTransition({
+        legacyCallSessionId: callSessionId,
+        eventType: call.status === 'RINGING' && call.callerType === 'visitor' ? 'CALL_MISSED' : 'CALL_ENDED',
+        actorReference: 'VISITOR',
+        endedByRole: 'VISITOR',
+        endReason: kind === 'HANGUP' ? 'Caller hung up' : 'Session closed by visitor',
+      });
       // The caller gave up while it was still ringing: leave a clear "missed call" in the owner's notifications. No call session id is
       // attached, so this is a quiet record and never rings the owner's phone or opens the incoming-call screen.
       if (call.status === 'RINGING' && call.callerType === 'visitor' && link) {
@@ -743,6 +937,12 @@ export class PrismaConnectStore {
           priority: 'HIGH',
         });
       }
+    } else if (kind === 'ANSWER' || kind === 'CONNECTED') {
+      await this.safety.recordCallTransition({
+        legacyCallSessionId: callSessionId,
+        eventType: 'CALL_CONNECTED',
+        actorReference: 'VISITOR',
+      });
     }
 
     try {
@@ -755,21 +955,27 @@ export class PrismaConnectStore {
       memorySignalsByCall.set(call.id, list);
     }
 
-    // When visitor sends a chat message, notify owner immediately with sound
+    // When visitor sends a chat message, notify owner immediately with sound (prepend safety warning if triggered)
     if (kind === 'CHAT' && payload.text && link) {
+      const safeBodyText = chatSafetyResult?.warningBanner
+        ? `${chatSafetyResult.warningBanner} Message: "${String(payload.text).slice(0, 200)}"`
+        : `A passer-by says: "${String(payload.text).slice(0, 300)}"`;
       void this.dispatchOwnerNotification({
         type: 'CONNECT_CALL_REQUESTED',
         userId: link.userId,
         vehicleId: link.vehicleId,
         referenceId: call.id,
         title: `New message about your ${connectVehicleLabel(link.vehicle)}`,
-        body: `A passer-by says: "${String(payload.text).slice(0, 300)}"`,
+        body: safeBodyText,
         priority: 'URGENT',
         callSessionId,
       }).catch(() => undefined);
     }
 
-    return { success: true };
+    return {
+      success: true,
+      ...(chatSafetyResult ? { safety: chatSafetyResult } : {}),
+    };
   }
 
   async listPublicCallSignals(rawToken: string, callSessionId: string, after?: Date) {
@@ -810,8 +1016,41 @@ export class PrismaConnectStore {
 
     if (kind === 'HANGUP' || kind === 'CLOSE') {
       await this.db.connectCallSessionReference.update({ where: { id: call.id }, data: { status: 'CLOSED' } });
+      await this.safety.recordCallTransition({
+        legacyCallSessionId: callSessionId,
+        eventType: 'CALL_ENDED',
+        actorReference: `OWN-${internalUserId.slice(0, 12)}`,
+        endedByRole: 'OWNER',
+        endReason: kind === 'HANGUP' ? 'Owner hung up' : 'Session closed by owner',
+      });
     } else if (call.status === 'RINGING') {
       await this.db.connectCallSessionReference.update({ where: { id: call.id }, data: { status: 'ACCEPTED' } });
+      await this.safety.recordCallTransition({
+        legacyCallSessionId: callSessionId,
+        eventType: 'CALL_ANSWERED',
+        actorReference: `OWN-${internalUserId.slice(0, 12)}`,
+      });
+    }
+
+    let chatSafetyResult: { warningBanner: string | null; riskScore: number; deliveryStatus: string } | null = null;
+    if (kind === 'CHAT' && typeof payload.text === 'string' && this.safety.isSafetySchemaAvailable()) {
+      const commCall = await this.db.communicationCallRecord.findFirst({
+        where: { legacyCallRefId: call.id },
+        select: { communicationSessionId: true },
+      });
+      if (commCall) {
+        const processed = await this.safety.processChatMessage({
+          sessionId: commCall.communicationSessionId,
+          senderRole: 'OWNER',
+          senderUserId: firebaseUid,
+          text: String(payload.text),
+        });
+        chatSafetyResult = {
+          warningBanner: processed.warningBanner,
+          riskScore: processed.riskScore,
+          deliveryStatus: processed.deliveryStatus,
+        };
+      }
     }
 
     try {
@@ -823,7 +1062,143 @@ export class PrismaConnectStore {
       if (list.length > 100) list.shift();
       memorySignalsByCall.set(call.id, list);
     }
-    return { success: true };
+    return {
+      success: true,
+      ...(chatSafetyResult ? { safety: chatSafetyResult } : {}),
+    };
+  }
+
+  /** Submits an abuse report from the vehicle owner. */
+  async reportOwnerCommunication(
+    firebaseUid: string,
+    input: {
+      callSessionId?: string;
+      communicationSessionId?: string;
+      vehicleId?: string;
+      category: AbuseReportCategory;
+      description?: string;
+      alsoBlock?: boolean;
+    },
+  ) {
+    return this.safety.submitAbuseReport({
+      communicationSessionId: input.communicationSessionId,
+      legacyCallSessionId: input.callSessionId,
+      vehicleId: input.vehicleId,
+      reporterRole: 'OWNER',
+      reporterUserId: firebaseUid,
+      category: input.category,
+      description: input.description,
+      alsoBlock: input.alsoBlock,
+    });
+  }
+
+  /** Immediately blocks a caller/chatter from reaching the owner's vehicle. */
+  async blockOwnerParticipant(
+    firebaseUid: string,
+    input: { callSessionId?: string; communicationSessionId?: string; vehicleId?: string; reason?: string },
+  ) {
+    return this.safety.blockParticipant({
+      communicationSessionId: input.communicationSessionId,
+      legacyCallSessionId: input.callSessionId,
+      vehicleId: input.vehicleId,
+      blockerRole: 'OWNER',
+      blockerUserId: firebaseUid,
+      reason: input.reason,
+    });
+  }
+
+  /** Records owner call recording consent decision. */
+  async recordOwnerRecordingConsent(firebaseUid: string, callSessionId: string, decision: 'GRANTED' | 'DENIED' | 'REVOKED') {
+    const user = await this.db.user.findFirst({ where: { firebaseUid }, select: { id: true } });
+    const internalUserId = user ? user.id : firebaseUid;
+    return this.safety.updateRecordingConsent({
+      legacyCallSessionId: callSessionId,
+      role: 'OWNER',
+      decision,
+      actorReference: `OWN-${internalUserId.slice(0, 12)}`,
+    });
+  }
+
+  /** Submits an abuse report from a passer-by / QR scanner. */
+  async reportPublicCommunication(
+    rawToken: string,
+    input: {
+      callSessionId?: string;
+      communicationSessionId?: string;
+      category: AbuseReportCategory;
+      description?: string;
+      alsoBlock?: boolean;
+      guestSessionToken?: string;
+      viewerUid?: string;
+    },
+  ) {
+    const link = await this.db.customerGarageConnectLink.findFirst({
+      where: { qrTokenHash: sha256(rawToken), status: { in: ['ACTIVE', 'DISABLED'] } },
+      select: { id: true, vehicleId: true },
+    });
+    if (!link) throw new HttpError(404, 'CONNECT_STICKER_NOT_FOUND');
+    return this.safety.submitAbuseReport({
+      communicationSessionId: input.communicationSessionId,
+      legacyCallSessionId: input.callSessionId,
+      linkId: link.id,
+      vehicleId: link.vehicleId,
+      reporterRole: 'VISITOR',
+      reporterUserId: input.viewerUid,
+      guestSessionToken: input.guestSessionToken,
+      category: input.category,
+      description: input.description,
+      alsoBlock: input.alsoBlock,
+    });
+  }
+
+  /** Immediately blocks further communication from the visitor side. */
+  async blockPublicParticipant(
+    rawToken: string,
+    input: { callSessionId?: string; communicationSessionId?: string; guestSessionToken?: string; viewerUid?: string; reason?: string },
+  ) {
+    const link = await this.db.customerGarageConnectLink.findFirst({
+      where: { qrTokenHash: sha256(rawToken), status: { in: ['ACTIVE', 'DISABLED'] } },
+      select: { id: true, vehicleId: true },
+    });
+    if (!link) throw new HttpError(404, 'CONNECT_STICKER_NOT_FOUND');
+    return this.safety.blockParticipant({
+      communicationSessionId: input.communicationSessionId,
+      legacyCallSessionId: input.callSessionId,
+      vehicleId: link.vehicleId,
+      blockerRole: 'VISITOR',
+      blockerUserId: input.viewerUid,
+      guestSessionToken: input.guestSessionToken,
+      reason: input.reason,
+    });
+  }
+
+  /** Records visitor call recording consent decision. */
+  async recordPublicRecordingConsent(
+    rawToken: string,
+    callSessionId: string,
+    decision: 'GRANTED' | 'DENIED' | 'REVOKED',
+    guestSessionToken?: string,
+  ) {
+    const link = await this.db.customerGarageConnectLink.findFirst({
+      where: { qrTokenHash: sha256(rawToken), status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!link) throw new HttpError(404, 'CONNECT_STICKER_NOT_FOUND');
+    if (guestSessionToken && this.safety.isSafetySchemaAvailable()) {
+      const commCall = await this.db.communicationCallRecord.findFirst({
+        where: { legacyCallRef: { callSessionId, linkId: link.id } },
+        include: { session: { select: { sessionTokenHash: true } } },
+      });
+      if (commCall && sha256Hex(guestSessionToken) !== commCall.session.sessionTokenHash) {
+        throw new HttpError(403, 'SESSION_TOKEN_MISMATCH');
+      }
+    }
+    return this.safety.updateRecordingConsent({
+      legacyCallSessionId: callSessionId,
+      role: 'VISITOR',
+      decision,
+      actorReference: 'VISITOR',
+    });
   }
 
   async listOwnerCallSignals(firebaseUid: string, callSessionId: string, after?: Date) {
@@ -1117,13 +1492,37 @@ export class PrismaConnectStore {
 
   async processConnectWebhook(payload: {
     eventType: string;
-    tokenHash: string;
+    tokenHash?: string;
+    provider?: string;
+    providerEventId?: string;
+    providerReference?: string;
+    durationSeconds?: number;
+    recordingRef?: string;
+    recordingChecksum?: string;
     reason?: string;
     message?: string;
     callSessionId?: string;
     visitorIp?: string;
     metadata?: Record<string, unknown>;
   }) {
+    if (payload.providerEventId) {
+      return this.safety.processProviderWebhook({
+        provider: payload.provider || 'TELEPHONY_PROVIDER',
+        providerEventId: payload.providerEventId,
+        eventType: payload.eventType,
+        callSessionId: payload.callSessionId,
+        providerReference: payload.providerReference,
+        durationSeconds: payload.durationSeconds,
+        recordingRef: payload.recordingRef,
+        recordingChecksum: payload.recordingChecksum,
+        signatureVerified: true,
+      });
+    }
+
+    if (!payload.tokenHash) {
+      return { received: true, matched: false };
+    }
+
     const link = await this.db.customerGarageConnectLink.findFirst({
       where: {
         qrTokenHash: payload.tokenHash,

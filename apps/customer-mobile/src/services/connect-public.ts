@@ -22,6 +22,11 @@ export function parseConnectQr(value: string): { token: string } | null {
       const token = url.searchParams.get('token') || '';
       if (TOKEN_PATTERN.test(token)) return { token };
     }
+    // Also accept web/universal paths ending in /connect/scan?token=...
+    if (url.pathname.toLowerCase().includes('/connect/scan')) {
+      const token = url.searchParams.get('token') || '';
+      if (TOKEN_PATTERN.test(token)) return { token };
+    }
   } catch {
     // A malformed scan is handled by the caller with a clear, safe error.
   }
@@ -37,7 +42,24 @@ export type PublicConnectVehicle = {
   callingEnabled: boolean;
   /** True when the signed-in person scanning is this vehicle's owner (they cannot call or message themselves). */
   isOwnVehicle?: boolean;
+  safetyNotice?: string;
+  recordingPolicy?: {
+    recordingEnabled: boolean;
+    requireDualConsent: boolean;
+    consentVersion: string;
+  };
 };
+
+export type ConnectAbuseCategory =
+  | 'HARASSMENT'
+  | 'THREATENING_BEHAVIOUR'
+  | 'FRAUD_OR_SCAM'
+  | 'SUSPICIOUS_PAYMENT_REQUEST'
+  | 'SPAM'
+  | 'INAPPROPRIATE_MESSAGES'
+  | 'UNWANTED_CALLS'
+  | 'PRIVACY_VIOLATION'
+  | 'OTHER';
 
 type PublicAlertReason = 'BLOCKING_ACCESS' | 'LIGHTS_ON' | 'DAMAGE_OR_ACCIDENT' | 'SAFETY_CONCERN' | 'OTHER';
 type ApiError = Error & { status?: number; code?: string };
@@ -90,9 +112,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function lookupPublicConnectVehicle(token: string): Promise<PublicConnectVehicle> {
-  const response = await request<{ active: boolean; isOwnVehicle?: boolean; vehicle: PublicConnectVehicle }>(`/${encodeURIComponent(token)}`);
+  const response = await request<{
+    active: boolean;
+    isOwnVehicle?: boolean;
+    vehicle: PublicConnectVehicle;
+    safetyNotice?: string;
+    recordingPolicy?: PublicConnectVehicle['recordingPolicy'];
+  }>(`/${encodeURIComponent(token)}`);
   if (!response.active) throw new Error('This V MOTIV Connect sticker is temporarily paused by its owner.');
-  return { ...response.vehicle, isOwnVehicle: Boolean(response.isOwnVehicle) };
+  return {
+    ...response.vehicle,
+    isOwnVehicle: Boolean(response.isOwnVehicle),
+    safetyNotice: response.safetyNotice,
+    recordingPolicy: response.recordingPolicy,
+  };
 }
 
 export async function sendPublicConnectAlert(
@@ -126,10 +159,31 @@ export async function requestPublicConnectCall(
   token: string,
   mode: 'VOICE' | 'CHAT' = 'VOICE',
   initialMessage?: string,
-): Promise<{ callSessionId: string; status: string; alreadyPending?: boolean }> {
+  options?: {
+    guestSessionToken?: string | null;
+    recordingRequested?: boolean;
+    visitorRecordingConsent?: 'GRANTED' | 'DENIED' | 'NOT_REQUESTED';
+  },
+): Promise<{
+  callSessionId: string;
+  status: string;
+  alreadyPending?: boolean;
+  sessionId?: string;
+  sessionReference?: string;
+  guestSessionToken?: string | null;
+  monitoringNotice?: string;
+  recordingPolicy?: PublicConnectVehicle['recordingPolicy'] & { noticeText?: string };
+}> {
   return request(`/${encodeURIComponent(token)}/call-requests`, {
     method: 'POST',
-    body: JSON.stringify({ consentGiven: true, mode, initialMessage: initialMessage?.trim() || undefined }),
+    headers: options?.guestSessionToken ? { 'x-connect-session-token': options.guestSessionToken } : undefined,
+    body: JSON.stringify({
+      consentGiven: true,
+      mode,
+      initialMessage: initialMessage?.trim() || undefined,
+      ...(options?.recordingRequested !== undefined ? { recordingRequested: options.recordingRequested } : {}),
+      ...(options?.visitorRecordingConsent ? { visitorRecordingConsent: options.visitorRecordingConsent } : {}),
+    }),
   });
 }
 
@@ -164,10 +218,55 @@ export async function sendPublicCallSignal(
   callSessionId: string,
   kind: WebRtcSignal['kind'],
   payload: Record<string, unknown>,
-) {
+  guestSessionToken?: string | null,
+): Promise<{ success: boolean; safety?: { warningBanner: string | null; riskScore: number; deliveryStatus: string } }> {
   return request(`/${encodeURIComponent(token)}/calls/${encodeURIComponent(callSessionId)}/signals`, {
     method: 'POST',
+    headers: guestSessionToken ? { 'x-connect-session-token': guestSessionToken } : undefined,
     body: JSON.stringify({ kind, payload }),
+  });
+}
+
+export async function reportPublicConnectAbuse(
+  token: string,
+  input: {
+    callSessionId?: string;
+    communicationSessionId?: string;
+    category: ConnectAbuseCategory;
+    description?: string;
+    alsoBlock?: boolean;
+  },
+  guestSessionToken?: string | null,
+): Promise<{ reportId: string; status: string; caseNumber?: string | null; blocked: boolean }> {
+  return request(`/${encodeURIComponent(token)}/reports`, {
+    method: 'POST',
+    headers: guestSessionToken ? { 'x-connect-session-token': guestSessionToken } : undefined,
+    body: JSON.stringify(input),
+  });
+}
+
+export async function blockPublicConnectParticipant(
+  token: string,
+  input: { callSessionId?: string; communicationSessionId?: string; reason?: string },
+  guestSessionToken?: string | null,
+): Promise<{ blocked: boolean; blockId: string; message: string }> {
+  return request(`/${encodeURIComponent(token)}/blocks`, {
+    method: 'POST',
+    headers: guestSessionToken ? { 'x-connect-session-token': guestSessionToken } : undefined,
+    body: JSON.stringify(input),
+  });
+}
+
+export async function sendPublicRecordingConsent(
+  token: string,
+  callSessionId: string,
+  decision: 'GRANTED' | 'DENIED' | 'REVOKED',
+  guestSessionToken?: string | null,
+): Promise<{ recordingConsentStatus: string; recordingPermitted: boolean; metadataOnlyFallback: boolean }> {
+  return request(`/${encodeURIComponent(token)}/calls/${encodeURIComponent(callSessionId)}/recording-consent`, {
+    method: 'POST',
+    headers: guestSessionToken ? { 'x-connect-session-token': guestSessionToken } : undefined,
+    body: JSON.stringify({ decision }),
   });
 }
 

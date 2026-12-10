@@ -29,6 +29,7 @@ import {
   PhoneCall,
   PhoneOff,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Volume2,
   VolumeX,
@@ -54,8 +55,11 @@ import {
   resolveRealtimeSocketUrl,
   sendPublicCallSignal,
   sendPublicConnectAlert,
+  reportPublicConnectAbuse,
+  blockPublicConnectParticipant,
   type PublicConnectVehicle,
 } from '../services/connect-public';
+import { ConnectSafetyModal } from '../components/ConnectSafetyModal';
 import { chatMessagesFromSignals, mergeChatMessages, type ChatMessage } from '../services/connect-chat';
 import {
   setConnectCallSpeakerphone,
@@ -118,6 +122,9 @@ export function ConnectGuestScreen() {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [safetyWarning, setSafetyWarning] = useState<string | null>(null);
+  const [safetyModalVisible, setSafetyModalVisible] = useState(false);
+  const guestSessionTokenRef = useRef<string | null>(null);
 
   // Quick Preset Alert state (expandable)
   const [quickAlertOpen, setQuickAlertOpen] = useState(false);
@@ -246,7 +253,12 @@ export function ConnectGuestScreen() {
         setSpeakerphoneOn(false);
       }
       // 1. Request/create call session
-      const call = await requestPublicConnectCall(token, mode);
+      const call = await requestPublicConnectCall(token, mode, undefined, {
+        guestSessionToken: guestSessionTokenRef.current,
+      });
+      if (call.guestSessionToken) {
+        guestSessionTokenRef.current = call.guestSessionToken;
+      }
       const sessionId = call.callSessionId;
       liveSessionRef.current = { token, sessionId };
       setActiveCallSessionId(sessionId);
@@ -507,14 +519,25 @@ export function ConnectGuestScreen() {
     setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 100);
     // Instant copy over the socket when it is up, and the saved copy that always gets there (the owner's screen reads it).
     if (socketRef.current?.connected) socketRef.current.emit('chat:message', { text });
-    sendPublicCallSignal(live.token, live.sessionId, 'CHAT', { text }).catch((error: any) => {
-      setChatMessages(prev => prev.filter(item => item.id !== localId));
-      setChatInput(current => current || text);
-      Alert.alert(
-        'Message not sent',
-        /MESSAGING_DISABLED/.test(String(error?.message)) ? 'The owner has turned messages off. You can still call them.' : /CLOSED/.test(String(error?.message)) ? 'This conversation has ended.' : 'Check your connection and try again.',
-      );
-    });
+    sendPublicCallSignal(live.token, live.sessionId, 'CHAT', { text }, guestSessionTokenRef.current)
+      .then(res => {
+        if (res?.safety?.warningBanner) {
+          setSafetyWarning(res.safety.warningBanner);
+        }
+      })
+      .catch((error: any) => {
+        setChatMessages(prev => prev.filter(item => item.id !== localId));
+        setChatInput(current => current || text);
+        Alert.alert(
+          'Message not sent',
+          error?.message ||
+            (/MESSAGING_DISABLED/.test(String(error?.message))
+              ? 'The owner has turned messages off. You can still call them.'
+              : /CLOSED/.test(String(error?.message))
+              ? 'This conversation has ended.'
+              : 'Check your connection and try again.'),
+        );
+      });
   };
 
   // Quick Preset Alert handler
@@ -711,9 +734,21 @@ export function ConnectGuestScreen() {
                 </Text>
                 <View style={styles.privacyRow}>
                   <ShieldCheck size={16} color="#10B981" />
-                  <Text style={styles.privacyText}>Owner & caller numbers remain fully private</Text>
+                  <Text style={styles.privacyText}>Owner &amp; caller numbers remain fully private</Text>
                 </View>
+                <Text style={{ fontSize: 11, color: theme.colors.textSecondary, textAlign: 'center', marginTop: 6, lineHeight: 15 }}>
+                  {vehicle.safetyNotice || 'Monitored by V MOTIV Safety for spam & fraud prevention. Call audio is never recorded without prior notice & consent.'}
+                </Text>
               </View>
+
+              {safetyWarning && (
+                <View style={[styles.notice, { backgroundColor: '#FEF2F2', borderColor: '#FCA5A5', marginBottom: 8 }]}>
+                  <ShieldAlert size={18} color="#DC2626" />
+                  <Text style={[styles.noticeText, { color: '#991B1B', fontWeight: '600' }]}>
+                    {safetyWarning}
+                  </Text>
+                </View>
+              )}
 
               {/* ACTIVE REALTIME SESSION (Voice or Chat in progress) */}
               {isSessionActive ? (
@@ -870,18 +905,33 @@ export function ConnectGuestScreen() {
                     </View>
                   </View>
 
-                  {/* End Session Button */}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="End private session"
-                    onPress={endSession}
-                    style={({ pressed }) => [styles.hangupButton, pressed && styles.pressed]}
-                  >
-                    <PhoneOff size={20} color="#FFFFFF" />
-                    <Text style={styles.hangupText}>
-                      {sessionMode === 'VOICE' ? 'End Call' : 'Exit Private Chat'}
-                    </Text>
-                  </Pressable>
+                  {/* End Session & Safety Actions */}
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Report or block contact"
+                      onPress={() => setSafetyModalVisible(true)}
+                      style={({ pressed }) => [
+                        styles.hangupButton,
+                        { flex: 0.45, backgroundColor: '#1E293B' },
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <ShieldAlert size={18} color="#F7B503" />
+                      <Text style={styles.hangupText}>Report</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="End private session"
+                      onPress={endSession}
+                      style={({ pressed }) => [styles.hangupButton, { flex: 0.55 }, pressed && styles.pressed]}
+                    >
+                      <PhoneOff size={20} color="#FFFFFF" />
+                      <Text style={styles.hangupText}>
+                        {sessionMode === 'VOICE' ? 'End Call' : 'Exit Chat'}
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               ) : (
                 /* READY STATE: Action Buttons (Call / Message / Quick Alert) */
@@ -1118,6 +1168,19 @@ export function ConnectGuestScreen() {
                   For accidents, medical emergencies, or criminal threats, call 112 immediately. Do not wait for an owner response.
                 </Text>
               </View>
+              {/* Safety Report Option */}
+              {!isSessionActive && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setSafetyModalVisible(true)}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10 }}
+                >
+                  <ShieldAlert size={15} color="#DC2626" />
+                  <Text style={{ color: '#DC2626', fontSize: 13, fontWeight: '700' }}>
+                    Report harassment, scam, or unsafe activity
+                  </Text>
+                </Pressable>
+              )}
             </>
           ) : null}
         </KeyboardScrollView>
@@ -1128,6 +1191,43 @@ export function ConnectGuestScreen() {
         onClose={() => setScannerVisible(false)}
         onScanned={resolveToken}
       />
+
+      {token && (
+        <ConnectSafetyModal
+          visible={safetyModalVisible}
+          onClose={() => setSafetyModalVisible(false)}
+          title="Report or Block Vehicle Contact"
+          onSubmitReport={async ({ category, description, alsoBlock }) => {
+            const res = await reportPublicConnectAbuse(
+              token,
+              {
+                callSessionId: activeCallSessionId ?? undefined,
+                category,
+                description,
+                alsoBlock,
+              },
+              guestSessionTokenRef.current,
+            );
+            Alert.alert(
+              'Safety Report Submitted',
+              `${res.blocked ? 'Participant blocked immediately. ' : ''}Trust & Safety reference: ${res.caseNumber || res.reportId}.`,
+            );
+            if (alsoBlock && isSessionActive) endSession();
+          }}
+          onBlockOnly={async () => {
+            const res = await blockPublicConnectParticipant(
+              token,
+              {
+                callSessionId: activeCallSessionId ?? undefined,
+                reason: 'Blocked by QR scanner participant',
+              },
+              guestSessionTokenRef.current,
+            );
+            Alert.alert('Contact Blocked', res.message);
+            if (isSessionActive) endSession();
+          }}
+        />
+      )}
     </View>
   );
 }

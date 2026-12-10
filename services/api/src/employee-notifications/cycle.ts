@@ -6,8 +6,9 @@ import { runDetectors } from './detectors.js';
 import { runEscalations } from './escalation.js';
 import { runOutboxOnce } from './processor.js';
 import { localDate } from './workhours.js';
+import { runConnectRetentionSweep } from '../connect-safety/retention.js';
 
-export interface CycleResult { outbox: { processed: number; failed: number; dead: number }; escalations?: Awaited<ReturnType<typeof runEscalations>>; detectors?: Awaited<ReturnType<typeof runDetectors>>; digests?: number; announcements?: { batches: number; completed: number } }
+export interface CycleResult { outbox: { processed: number; failed: number; dead: number }; escalations?: Awaited<ReturnType<typeof runEscalations>>; detectors?: Awaited<ReturnType<typeof runDetectors>>; digests?: number; announcements?: { batches: number; completed: number }; connectRetention?: Awaited<ReturnType<typeof runConnectRetentionSweep>> }
 
 export async function runNotificationCycle(db: PrismaClient, opts: { now?: Date; workerId?: string; slow?: boolean } = {}): Promise<CycleResult> {
   const now = opts.now ?? new Date();
@@ -26,6 +27,7 @@ export async function runNotificationCycle(db: PrismaClient, opts: { now?: Date;
   if (opts.slow !== false && minute % 5 === 0) {
     result.detectors = await runDetectors(db, now);
     result.escalations = await runEscalations(db, now);
+    result.connectRetention = await runConnectRetentionSweep(db, now).catch(() => undefined);
   }
   // The daily digest goes out at 08:00 India time, once (the email key is unique per person per day).
   const [hh] = new Date(now.getTime() + 330 * 60_000).toISOString().slice(11, 16).split(':').map(Number);

@@ -283,3 +283,166 @@ export type ActivityMonitorPage = {
   page: number; limit: number; total: number; items: ActivityMonitorItem[];
   summary: { last24hByDomain: Record<string, number>; last24hTotal: number; exceptions: Array<{ id: string; action: string; entityType: string; entityId: string; outcome: string; createdAt: string; domain: string }> };
 };
+
+
+export type ConnectSafetyOverview = {
+  kpis: {
+    totalSessions: number;
+    guestSessions: number;
+    registeredSessions: number;
+    callsToday: number;
+    messagesToday: number;
+    activeCalls: number;
+    flaggedCommunications: number;
+    highRiskSessions: number;
+    criticalAlerts: number;
+    pendingInvestigations: number;
+    resolvedCases: number;
+    falsePositiveCases: number;
+    falsePositiveRate: number;
+    activeBlocks: number;
+  };
+  trends: Array<{ date: string; sessions: number; flagged: number; critical: number }>;
+};
+
+export type ConnectActiveCallItem = {
+  id: string;
+  sessionId: string;
+  sessionReference: string;
+  callerReference: string;
+  recipientReference: string;
+  qrReference: string;
+  vehicleId: string;
+  provider: string;
+  providerReference: string | null;
+  status: string;
+  startedAt: string;
+  answeredAt: string | null;
+  recordingConsentStatus: string;
+  riskScore: number;
+  riskLevel: string;
+};
+
+export type ConnectMessageMetadataItem = {
+  id: string;
+  sessionId: string;
+  sessionReference: string;
+  qrReference: string;
+  senderReference: string;
+  senderRole: string;
+  recipientReference: string;
+  timestamp: string;
+  riskScore: number;
+  riskLevel: string;
+  riskCategory: string;
+  detectionReason: string | null;
+  deliveryStatus: string;
+  moderationDecision: string;
+  redactedPreview: string | null;
+};
+
+export type ConnectModerationCaseItem = {
+  id: string;
+  caseNumber: string;
+  status: string;
+  priority: string;
+  riskScore: number;
+  riskCategory: string;
+  qrReference: string | null;
+  vehicleLabel: string;
+  sessionId: string;
+  sessionReference: string;
+  communicationType: string;
+  sessionType: string;
+  sessionStatus: string;
+  initiatorReference: string;
+  recipientReference: string;
+  assignedEmployee: { id: string; name: string; code: string | null } | null;
+  reportsCount: number;
+  actionsCount: number;
+  alertsCount: number;
+  summary: string | null;
+  legalHold: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ConnectModerationCaseDetail = {
+  case: {
+    id: string;
+    caseNumber: string;
+    status: string;
+    priority: string;
+    riskScore: number;
+    riskCategory: string;
+    summary: string | null;
+    resolution: string | null;
+    legalHold: boolean;
+    evidenceHash: string | null;
+    evidenceScope: string;
+    assignedEmployee: { id: string; name: string; code: string | null } | null;
+    createdAt: string;
+    updatedAt: string;
+  };
+  session: {
+    id: string;
+    sessionReference: string;
+    communicationType: string;
+    sessionType: string;
+    status: string;
+    qrReference: string;
+    qrStatus: string;
+    vehicleLabel: string;
+    riskScore: number;
+    riskLevel: string;
+    verificationRequired: boolean;
+    restrictedUntil: string | null;
+    createdAt: string;
+    expiresAt: string;
+  };
+  permissions: { canReadMessages: boolean; messagesUnlocked: boolean; canReadRecordings: boolean };
+  riskAssessments: Array<{
+    id: string;
+    riskScore: number;
+    riskLevel: string;
+    riskCategory: string;
+    detectionReasons: Array<{ code: string; label: string; rawPoints: number; confidence: number }>;
+    detectionMethod: string;
+    modelOrRuleVersion: string;
+    confidence: number;
+    recommendedAction: string;
+    isFalsePositive: boolean;
+    createdAt: string;
+  }>;
+  messages: Array<{
+    id: string;
+    senderReference: string;
+    senderRole: string;
+    deliveryStatus: string;
+    riskScore: number;
+    riskLevel: string;
+    contentHash: string;
+    redactedPreview: string | null;
+    decryptedContent: string | null;
+    createdAt: string;
+  }>;
+  callRecords: Array<{
+    id: string;
+    provider: string;
+    providerReference: string | null;
+    callerReference: string;
+    receiverReference: string;
+    status: string;
+    startedAt: string;
+    answeredAt: string | null;
+    endedAt: string | null;
+    durationSeconds: number | null;
+    visitorRecordingConsent: string;
+    ownerRecordingConsent: string;
+    recordingConsentStatus: string;
+    recordings: Array<{ id: string; accessClassification: string; durationSeconds: number | null; createdAt: string }>;
+  }>;
+  events: Array<{ id: string; eventType: string; actorReference: string | null; timestamp: string }>;
+  reports: Array<{ id: string; reporterReference: string; reportedParticipantReference: string; category: string; description: string | null; status: string; createdAt: string }>;
+  actions: Array<{ id: string; actionType: string; reason: string; durationMinutes: number | null; previousStatus: string | null; newStatus: string | null; employeeName: string; createdAt: string }>;
+};

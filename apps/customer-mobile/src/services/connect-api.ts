@@ -206,3 +206,48 @@ export async function fetchOwnerRealtimeTicket(callSessionId: string): Promise<{
     method: 'POST',
   });
 }
+
+export async function reportOwnerConnectAbuse(input: {
+  callSessionId?: string;
+  communicationSessionId?: string;
+  vehicleId?: string;
+  category:
+    | 'HARASSMENT'
+    | 'THREATENING_BEHAVIOUR'
+    | 'FRAUD_OR_SCAM'
+    | 'SUSPICIOUS_PAYMENT_REQUEST'
+    | 'SPAM'
+    | 'INAPPROPRIATE_MESSAGES'
+    | 'UNWANTED_CALLS'
+    | 'PRIVACY_VIOLATION'
+    | 'OTHER';
+  description?: string;
+  alsoBlock?: boolean;
+}): Promise<{ reportId: string; status: string; caseNumber?: string | null; blocked: boolean }> {
+  return api('/api/v2/customer/connect/reports', {
+    method: 'POST',
+    body: jsonBody(input),
+  });
+}
+
+export async function blockOwnerConnectParticipant(input: {
+  callSessionId?: string;
+  communicationSessionId?: string;
+  vehicleId?: string;
+  reason?: string;
+}): Promise<{ blocked: boolean; blockId: string; message: string }> {
+  return api('/api/v2/customer/connect/blocks', {
+    method: 'POST',
+    body: jsonBody(input),
+  });
+}
+
+export async function sendOwnerRecordingConsent(
+  callSessionId: string,
+  decision: 'GRANTED' | 'DENIED' | 'REVOKED',
+): Promise<{ recordingConsentStatus: string; recordingPermitted: boolean; metadataOnlyFallback: boolean }> {
+  return api(`/api/v2/customer/connect/calls/${encodeURIComponent(callSessionId)}/recording-consent`, {
+    method: 'POST',
+    body: jsonBody({ decision }),
+  });
+}

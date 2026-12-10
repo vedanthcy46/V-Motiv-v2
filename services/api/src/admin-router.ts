@@ -10,7 +10,7 @@ const pagination = z.object({ page: z.coerce.number().int().min(1).default(1), l
 const employeeQuery = pagination.extend({
   search: z.string().trim().max(100).optional(),
   status: z.enum(['ACTIVE', 'SUSPENDED', 'DEACTIVATED']).optional(),
-  role: z.enum(['SUPER_ADMIN', 'SECURITY_ADMIN', 'SUPPORT_ADMIN', 'SALES_EXECUTIVE', 'INSPECTOR', 'INSPECTION_REVIEWER', 'OPERATIONS_MANAGER', 'INVENTORY_MANAGER', 'LISTING_EXECUTIVE', 'PRICING_APPROVER', 'FINANCE', 'ADMIN', 'AUDIT_VIEWER']).optional(),
+  role: z.enum(['SUPER_ADMIN', 'SECURITY_ADMIN', 'SUPPORT_ADMIN', 'SALES_EXECUTIVE', 'INSPECTOR', 'INSPECTION_REVIEWER', 'OPERATIONS_MANAGER', 'INVENTORY_MANAGER', 'LISTING_EXECUTIVE', 'PRICING_APPROVER', 'FINANCE', 'ADMIN', 'AUDIT_VIEWER', 'COMMUNICATION_MODERATOR', 'SENIOR_SAFETY_REVIEWER']).optional(),
   branchId: uuid.optional(),
 });
 const inviteInput = z.object({

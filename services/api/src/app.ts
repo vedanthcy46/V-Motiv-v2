@@ -57,6 +57,8 @@ import type { PrismaRentalStore } from './rental-store.js';
 import { createRentalCustomerRouter, createRentalOperationsRouter, createRentalWebhookRouter } from './rental-router.js';
 import type { PrismaConnectStore } from './connect-store.js';
 import { createConnectCustomerRouter, createConnectPublicRouter, createConnectWebhookRouter } from './connect-router.js';
+import { ConnectSafetyModerationService } from './connect-safety/moderation-service.js';
+import { createConnectSafetyAdminRouter } from './connect-safety-router.js';
 import type { PrismaValuationStore } from './valuation-store.js';
 import { createValuationRouter } from './valuation-router.js';
 import { currentCalendarYear } from './calendar.js';
@@ -182,6 +184,7 @@ export function createApp(deps: {
   service?: PrismaServiceStore;
   rental?: PrismaRentalStore;
   connect?: PrismaConnectStore;
+  connectSafety?: ConnectSafetyModerationService;
   valuation?: PrismaValuationStore;
   db?: PrismaClient;
   revokeTokens?: (firebaseUid: string) => Promise<void>;
@@ -267,7 +270,7 @@ export function createApp(deps: {
       return callback(null, false);
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With', 'Origin'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'X-Requested-With', 'Origin', 'x-connect-session-token'],
     credentials: false,
   }));
   const jsonBodyParser = express.json({
@@ -427,6 +430,23 @@ export function createApp(deps: {
     app.use('/api/v1/valuations', valuationStaffLimiter, valuationStaffRouter);
     app.use('/api/valuations', valuationStaffLimiter, valuationStaffRouter);
     app.use('/valuations', valuationStaffLimiter, valuationStaffRouter);
+  }
+  if (deps.admin && deps.db) {
+    const connectSafetyService = deps.connectSafety ?? new ConnectSafetyModerationService(deps.db);
+    const connectSafetyAdminRouter = createConnectSafetyAdminRouter({
+      verify: deps.verify,
+      admin: deps.admin,
+      service: connectSafetyService,
+    });
+    const safetyLimiter = createLimiter({ windowMs: 60_000, limit: 120 });
+    for (const prefix of [
+      '/api/v2/admin/connect-safety',
+      '/api/v1/admin/connect-safety',
+      '/api/admin/connect-safety',
+      '/admin/connect-safety',
+    ]) {
+      app.use(prefix, safetyLimiter, connectSafetyAdminRouter);
+    }
   }
   if (deps.admin && deps.adminWebOrigin && deps.revokeTokens) {
     const adminRouter = createAdminRouter({
@@ -604,7 +624,7 @@ export function createApp(deps: {
     const identity = res.locals.identity as Identity;
     const user = await deps.store.find(identity.uid);
     if (!user || user.status !== 'ACTIVE' || !user.employee?.active) throw new HttpError(403, 'EMPLOYEE_ACCESS_REQUIRED');
-    const privilegedRoles = new Set(['ADMIN', 'FINANCE', 'PRICING_APPROVER', 'SUPER_ADMIN', 'SECURITY_ADMIN', 'AUDIT_VIEWER']);
+    const privilegedRoles = new Set(['ADMIN', 'FINANCE', 'PRICING_APPROVER', 'SUPER_ADMIN', 'SECURITY_ADMIN', 'AUDIT_VIEWER', 'COMMUNICATION_MODERATOR', 'SENIOR_SAFETY_REVIEWER']);
     const mfaRequired = process.env.ENFORCE_ADMIN_MFA !== 'false' && (process.env.ENFORCE_ADMIN_MFA === 'true' || process.env.NODE_ENV === 'test');
     if (privilegedRoles.has(user.employee.role) && !identity.secondFactor && mfaRequired) throw new HttpError(403, 'EMPLOYEE_MFA_REQUIRED');
     res.json(user);
@@ -764,7 +784,7 @@ export function createApp(deps: {
     if (origin && !res.getHeader('Access-Control-Allow-Origin')) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept, X-Requested-With, Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept, X-Requested-With, Origin, x-connect-session-token');
     }
     const isHttpError =
       error instanceof HttpError ||

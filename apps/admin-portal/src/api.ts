@@ -19,6 +19,11 @@ import type {
   EmployeePage,
   ExportJob,
   ExportJobPage,
+  ConnectSafetyOverview,
+  ConnectActiveCallItem,
+  ConnectMessageMetadataItem,
+  ConnectModerationCaseItem,
+  ConnectModerationCaseDetail,
   ManagedBranch,
   MasterDataItem,
   PolicyVersion,
@@ -139,4 +144,36 @@ export const adminApi = {
     call<ExportJob>(user, '/admin/exports', { method: 'POST', body: JSON.stringify(input) }),
   downloadExport: (user: User, id: string) =>
     call<{ fileContent: string; resourceType: string; format: string }>(user, `/admin/exports/${id}/download`),
+
+  // Connect Safety & Moderation
+  connectSafetyOverview: (user: User) =>
+    call<ConnectSafetyOverview>(user, '/admin/connect-safety/overview'),
+  connectSafetyActiveCalls: (user: User, page = 1) =>
+    call<{ page: number; limit: number; total: number; items: ConnectActiveCallItem[] }>(user, `/admin/connect-safety/active-calls?page=${page}&limit=25`),
+  connectSafetyMessages: (user: User, params: URLSearchParams) =>
+    call<{ page: number; limit: number; total: number; canDecryptContent: boolean; items: ConnectMessageMetadataItem[] }>(user, `/admin/connect-safety/messages?${params}`),
+  connectSafetyDecryptMessage: (user: User, messageId: string, reason: string) =>
+    call<{ id: string; content: string; contentHash: string }>(user, `/admin/connect-safety/messages/${messageId}/view`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  connectSafetyCases: (user: User, params: URLSearchParams) =>
+    call<{ page: number; limit: number; total: number; items: ConnectModerationCaseItem[] }>(user, `/admin/connect-safety/cases?${params}`),
+  connectSafetyCaseDetail: (user: User, id: string, viewReason?: string) =>
+    call<ConnectModerationCaseDetail>(user, `/admin/connect-safety/cases/${id}${viewReason ? `?viewReason=${encodeURIComponent(viewReason)}` : ''}`),
+  connectSafetyApplyAction: (user: User, id: string, input: { actionType: string; reason: string; assigneeEmployeeId?: string; nextStatus?: string; durationMinutes?: number }) =>
+    call<{ case: any; action: any }>(user, `/admin/connect-safety/cases/${id}/actions`, { method: 'POST', body: JSON.stringify(input) }),
+  connectSafetyRequestRecording: (user: User, recordingId: string, reason: string) =>
+    call<{ recordingId: string; signedToken: string; expiresInSeconds: number }>(user, `/admin/connect-safety/recordings/${recordingId}/access`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  connectSafetyResolveRecording: (user: User, recordingId: string, token: string) =>
+    call<{ storageReference: string; storageProvider: string; sha256Checksum: string | null }>(user, `/admin/connect-safety/recordings/${recordingId}/resolve?token=${encodeURIComponent(token)}`),
+  connectSafetyManagement: (user: User, page = 1) =>
+    call<{ page: number; limit: number; reports: any[]; blocks: any[]; restrictedSessions: any[] }>(user, `/admin/connect-safety/management?page=${page}&limit=25`),
+  connectSafetyLiftBlock: (user: User, blockId: string, reason: string) =>
+    call(user, `/admin/connect-safety/blocks/${blockId}/lift`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  connectSafetyAuditLogs: (user: User, params: URLSearchParams) =>
+    call<{ page: number; limit: number; total: number; items: Array<{ id: string; actorReference: string; employeeName: string; action: string; resourceType: string; resourceId: string; reason: string; integrityHash: string; timestamp: string }> }>(user, `/admin/connect-safety/audit-logs?${params}`),
+  connectSafetyPolicy: (user: User) =>
+    call<Record<string, any>>(user, '/admin/connect-safety/policy'),
+  connectSafetyUpdatePolicy: (user: User, content: Record<string, unknown>, reason: string) =>
+    call<Record<string, any>>(user, '/admin/connect-safety/policy', { method: 'PUT', body: JSON.stringify({ content, reason }) }),
+  connectSafetyRunRetention: (user: User, reason: string) =>
+    call<{ expiredMessagesRedacted: number; expiredIpSignalsScrubbed: number; expiredRecordingsDeleted: number; expiredSessionsClosed: number }>(user, '/admin/connect-safety/retention/sweep', { method: 'POST', body: JSON.stringify({ reason }) }),
 };

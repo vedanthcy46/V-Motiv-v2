@@ -14,16 +14,19 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CheckCircle2, MessageSquare, Send, ShieldCheck, User, X } from 'lucide-react-native';
+import { CheckCircle2, MessageSquare, Send, ShieldAlert, ShieldCheck, User, X } from 'lucide-react-native';
 import { io, type Socket } from 'socket.io-client';
 import {
   closeConnectCall,
   fetchOwnerCallSignals,
   fetchOwnerRealtimeTicket,
   sendOwnerCallSignal,
+  reportOwnerConnectAbuse,
+  blockOwnerConnectParticipant,
   type IncomingConnectCall,
   type WebRtcSignal,
 } from '../services/connect-api';
+import { ConnectSafetyModal } from './ConnectSafetyModal';
 import { chatMessagesFromSignals, mergeChatMessages, type ChatMessage } from '../services/connect-chat';
 import { radius, space, useAppTheme } from '../theme';
 import { safeBottom } from '../layout/safe-layout';
@@ -51,6 +54,7 @@ export function ConnectChatModal({ call, onClose }: Props) {
   const [closing, setClosing] = useState(false);
   const [isResolved, setIsResolved] = useState(false);
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  const [safetyModalOpen, setSafetyModalOpen] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
   const listRef = useRef<FlatList>(null);
@@ -233,6 +237,13 @@ export function ConnectChatModal({ call, onClose }: Props) {
 
           <View style={styles.headerRight}>
             <TouchableOpacity
+              onPress={() => setSafetyModalOpen(true)}
+              accessibilityLabel="Report or block caller"
+              style={{ padding: 6, marginRight: 4 }}
+            >
+              <ShieldAlert size={19} color="#DC2626" />
+            </TouchableOpacity>
+            <TouchableOpacity
               onPress={handleCloseChat}
               disabled={closing || isResolved}
               style={[styles.closeChatBtn, { opacity: closing || isResolved ? 0.6 : 1 }]}
@@ -387,6 +398,35 @@ export function ConnectChatModal({ call, onClose }: Props) {
           )}
         </KeyboardAvoider>
       </SafeAreaView>
+
+      <ConnectSafetyModal
+        visible={safetyModalOpen}
+        onClose={() => setSafetyModalOpen(false)}
+        title="Report or Block Caller"
+        onSubmitReport={async ({ category, description, alsoBlock }) => {
+          const res = await reportOwnerConnectAbuse({
+            callSessionId: call.callSessionId,
+            vehicleId: call.link.vehicleId,
+            category,
+            description,
+            alsoBlock,
+          });
+          Alert.alert(
+            'Safety Report Submitted',
+            `${res.blocked ? 'Participant blocked immediately. ' : ''}Reference: ${res.caseNumber || res.reportId}.`,
+          );
+          if (alsoBlock) onClose();
+        }}
+        onBlockOnly={async () => {
+          const res = await blockOwnerConnectParticipant({
+            callSessionId: call.callSessionId,
+            vehicleId: call.link.vehicleId,
+            reason: 'Blocked by owner during Connect chat',
+          });
+          Alert.alert('Contact Blocked', res.message);
+          onClose();
+        }}
+      />
     </Modal>
   );
 }

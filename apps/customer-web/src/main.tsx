@@ -58,6 +58,10 @@ function ConnectGetAppPage({ token }: { token: string }) {
           continue, or install it first. You can scan again from the app's login screen without signing in.
         </p>
 
+        <div style={{ background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '10px', padding: '10px 12px', marginTop: '12px', fontSize: '12px', color: '#334155', textAlign: 'left', lineHeight: 1.45 }}>
+          <strong>Privacy &amp; Safety Notice:</strong> Personal phone numbers are never shared. Communications are monitored for fraud, harassment, and safety compliance. Calls are never recorded without explicit prior notice and consent.
+        </div>
+
         <div style={{ display: 'grid', gap: '10px', marginTop: '16px' }}>
           <button type="button" onClick={openApp}>Open in the V MOTIV app</button>
           {(isAndroid || !isIos) && (

@@ -6,7 +6,7 @@ import { EVENT_CATALOG } from './catalog.js';
 import { catalogSummary, getEffectivePolicy } from './policy.js';
 import { loadEmployeeFacts } from './routing.js';
 
-export const QUEUE_KEYS = ['SALES_LEADS', 'OPS_DISPATCH', 'OPS_ACQUISITIONS', 'OPS_INVENTORY', 'OPS_SERVICE', 'OPS_RENTALS', 'FINANCE_PAYOUTS', 'FINANCE_RECON', 'INSPECTION_REVIEW', 'ADMIN_SECURITY'] as const;
+export const QUEUE_KEYS = ['SALES_LEADS', 'OPS_DISPATCH', 'OPS_ACQUISITIONS', 'OPS_INVENTORY', 'OPS_SERVICE', 'OPS_RENTALS', 'FINANCE_PAYOUTS', 'FINANCE_RECON', 'INSPECTION_REVIEW', 'ADMIN_SECURITY', 'SAFETY_MODERATION'] as const;
 
 export async function routingOverview(db: PrismaClient) {
   const stored = await db.notificationRoutingPolicy.findMany({ orderBy: [{ eventType: 'asc' }, { version: 'desc' }], distinct: ['eventType'] });
@@ -96,6 +96,7 @@ const DOMAIN_PREFIXES: Record<string, { entityTypes: string[]; actionPrefixes: s
   OPERATIONS: { entityTypes: ['InspectionRequest', 'AcquisitionCase', 'VehicleStockUnit', 'RefurbishmentWorkOrder', 'ServiceRequest', 'RentalBooking', 'RentalFleetVehicle'], actionPrefixes: ['INSPECTION_REQUESTED', 'VEHICLE_', 'SERVICE_', 'RENTAL_', 'ACQUISITION_'] },
   FINANCE: { entityTypes: ['FinancePayoutInstruction', 'BuyerPaymentObligation', 'RefundCase', 'IncomingReceipt'], actionPrefixes: ['FINANCE_', 'PAYMENT_', 'REFUND_'] },
   INSPECTION: { entityTypes: ['InspectionReport', 'InspectionAssignment'], actionPrefixes: ['INSPECTION_'] },
+  SAFETY: { entityTypes: ['ModerationCase', 'SafetyAlert', 'AbuseReport', 'CommunicationSession', 'CommunicationBlock', 'CommunicationAuditLog'], actionPrefixes: ['CONNECT_SAFETY_', 'MODERATION_', 'ABUSE_', 'SAFETY_'] },
   ADMIN: { entityTypes: ['ApprovalRequest', 'Employee', 'ExportJob', 'PolicyVersion', 'NotificationQueueMember', 'Role'], actionPrefixes: ['APPROVAL_', 'EMPLOYEE_', 'SENSITIVE_EXPORT', 'POLICY_', 'ROLE_', 'NOTIFICATION_'] },
 };
 

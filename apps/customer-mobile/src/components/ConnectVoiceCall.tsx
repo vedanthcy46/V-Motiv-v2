@@ -29,6 +29,7 @@ import {
   Phone,
   PhoneOff,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Volume2,
   VolumeX,
@@ -38,7 +39,10 @@ import {
   fetchOwnerCallSignals,
   fetchOwnerRealtimeTicket,
   sendOwnerCallSignal,
+  reportOwnerConnectAbuse,
+  blockOwnerConnectParticipant,
 } from '../services/connect-api';
+import { ConnectSafetyModal } from './ConnectSafetyModal';
 import { resolveRealtimeSocketUrl } from '../services/connect-public';
 import {
   setConnectCallSpeakerphone,
@@ -83,6 +87,7 @@ export function ConnectVoiceCall({
   const [chatMessages, setChatMessages] = useState<ChatItem[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [callDuration, setCallDuration] = useState(0);
+  const [safetyModalOpen, setSafetyModalOpen] = useState(false);
 
   // Timer for connected duration
   useEffect(() => {
@@ -426,9 +431,18 @@ export function ConnectVoiceCall({
             <Text style={styles.kicker}>V MOTIV CONNECT</Text>
             <Text style={styles.title}>Private call</Text>
           </View>
-          <View style={styles.privacyBadge}>
-            <ShieldCheck size={14} color="#10B981" />
-            <Text style={styles.privacyText}>Number hidden</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable
+              onPress={() => setSafetyModalOpen(true)}
+              accessibilityLabel="Report or block caller"
+              style={{ padding: 6, borderRadius: 999, backgroundColor: 'rgba(220,38,38,0.18)' }}
+            >
+              <ShieldAlert size={16} color="#FCA5A5" />
+            </Pressable>
+            <View style={styles.privacyBadge}>
+              <ShieldCheck size={14} color="#10B981" />
+              <Text style={styles.privacyText}>Number hidden · Metadata only</Text>
+            </View>
           </View>
         </View>
 
@@ -513,6 +527,33 @@ export function ConnectVoiceCall({
           <Text style={styles.endText}>End call</Text>
         </Pressable>
       </KeyboardAvoider>
+
+      <ConnectSafetyModal
+        visible={safetyModalOpen}
+        onClose={() => setSafetyModalOpen(false)}
+        title="Report or Block Caller"
+        onSubmitReport={async ({ category, description, alsoBlock }) => {
+          const res = await reportOwnerConnectAbuse({
+            callSessionId,
+            category,
+            description,
+            alsoBlock,
+          });
+          Alert.alert(
+            'Safety Report Submitted',
+            `${res.blocked ? 'Caller blocked immediately. ' : ''}Reference: ${res.caseNumber || res.reportId}.`,
+          );
+          if (alsoBlock) void handleEndCall();
+        }}
+        onBlockOnly={async () => {
+          const res = await blockOwnerConnectParticipant({
+            callSessionId,
+            reason: 'Blocked by owner during Connect voice call',
+          });
+          Alert.alert('Caller Blocked', res.message);
+          void handleEndCall();
+        }}
+      />
     </Modal>
   );
 }

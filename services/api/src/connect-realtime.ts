@@ -1,6 +1,7 @@
 import { createServer, type Server as HttpServer } from 'node:http';
 import crypto from 'node:crypto';
 import { Server } from 'socket.io';
+import { analyzeCommunicationContent } from './connect-safety/content-analyzer.js';
 
 export type Ticket = { callSessionId: string; role: 'OWNER' | 'VISITOR'; exp: number };
 const secret = () => process.env.CONNECT_REALTIME_SECRET || process.env.CONNECT_WEBHOOK_SECRET || 'vmotiv_connect_realtime_secret_default';
@@ -85,6 +86,21 @@ export function attachConnectRealtime(http: HttpServer) {
     });
 
     socket.on('chat:message', (message: unknown) => {
+      const text =
+        message && typeof message === 'object' && 'text' in message
+          ? String((message as { text?: unknown }).text || '')
+          : typeof message === 'string'
+          ? message
+          : '';
+      if (text) {
+        const scan = analyzeCommunicationContent(text);
+        if (scan.recommendedDecision === 'BLOCK') {
+          socket.emit('chat:blocked', {
+            reason: scan.warningBanner || 'Message blocked by V MOTIV safety policy.',
+          });
+          return;
+        }
+      }
       socket.to(room).emit('chat:message', {
         from: ticket.role,
         message,

@@ -39,6 +39,8 @@ enum EmployeeRole {
   RENTAL_MANAGER
   RENTAL_DISPATCH
   RENTAL_FLEET_OFFICER
+  COMMUNICATION_MODERATOR
+  SENIOR_SAFETY_REVIEWER
 }
 
 enum EmployeeStatus {
@@ -610,6 +612,13 @@ model User {
   connectLinks              CustomerGarageConnectLink[]
   connectNotifications      ConnectNotificationReference[]
   scrapRequests             ScrapRequest[]
+  initiatedCommSessions     CommunicationSession[]         @relation("CommInitiatorUser")
+  receivedCommSessions      CommunicationSession[]         @relation("CommRecipientUser")
+  commParticipants          CommunicationParticipant[]
+  blocksIssued              CommunicationBlock[]           @relation("CommBlockerUser")
+  blocksReceived            CommunicationBlock[]           @relation("CommBlockedUser")
+  abuseReportsFiled         AbuseReport[]                  @relation("AbuseReporterUser")
+  abuseReportsAgainst       AbuseReport[]                  @relation("AbuseReportedUser")
 }
 
 model CustomerAddress {
@@ -1491,8 +1500,13 @@ model Employee {
   bankStatementEntriesMatched      BankStatementEntry[]       @relation("BankStatementMatcher")
   reconciliationExceptionsResolved ReconciliationException[]  @relation("ReconciliationResolver")
   periodsClosed                    AccountingPeriod[]         @relation("PeriodCloser")
-  journalsPosted                   FinancialJournal[]         @relation("JournalPoster")
-  invoicesIssued                   InvoiceDocument[]          @relation("InvoiceIssuer")
+  journalsPosted                   FinancialJournal[]            @relation("JournalPoster")
+  invoicesIssued                   InvoiceDocument[]             @relation("InvoiceIssuer")
+  assignedModerationCases          ModerationCase[]              @relation("ModerationCaseAssignee")
+  moderationActions                ModerationAction[]            @relation("ModerationActionActor")
+  assignedSafetyAlerts             SafetyAlert[]                 @relation("SafetyAlertReviewer")
+  riskCorrections                  CommunicationRiskAssessment[] @relation("RiskCorrectionActor")
+  communicationAuditLogs           CommunicationAuditLog[]       @relation("CommAuditEmployee")
 }
 
 model BuyerQuotation {
@@ -2511,6 +2525,7 @@ model CustomerVehicle {
   user            User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
   serviceRequests ServiceRequest[]
   connectLinks    CustomerGarageConnectLink[]
+  commSessions    CommunicationSession[]
 
   @@index([userId, isArchived])
   @@index([registrationNumber])
@@ -2535,6 +2550,7 @@ model CustomerGarageConnectLink {
   vehicle       CustomerVehicle                @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
   notifications ConnectNotificationReference[]
   callSessions  ConnectCallSessionReference[]
+  commSessions  CommunicationSession[]
 
   @@index([userId, status])
   @@index([vehicleId, status])
@@ -2574,8 +2590,9 @@ model ConnectCallSessionReference {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  link    CustomerGarageConnectLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
-  signals ConnectCallSignal[]
+  link       CustomerGarageConnectLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  signals    ConnectCallSignal[]
+  callRecord CommunicationCallRecord?
 
   @@index([linkId, status])
 }
@@ -3476,4 +3493,508 @@ model AnnouncementSettings {
   maxPerDay   Int      @default(2)
   updatedById String?  @db.Uuid
   updatedAt   DateTime @updatedAt
+}
+
+
+// =============================================================================
+// V MOTIV CONNECT — ANONYMOUS COMMUNICATION, MONITORING & SAFETY SYSTEM
+// =============================================================================
+
+enum CommunicationChannelType {
+  CHAT
+  VOICE_CALL
+  ALERT
+}
+
+enum CommunicationSessionType {
+  GUEST
+  REGISTERED_USER
+}
+
+enum CommunicationSessionStatus {
+  ACTIVE
+  RINGING
+  CONNECTED
+  RESTRICTED
+  SUSPENDED
+  BLOCKED
+  ENDED
+  EXPIRED
+}
+
+enum CommunicationRiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum CommunicationMessageDeliveryStatus {
+  DELIVERED
+  WARNED
+  QUARANTINED
+  BLOCKED
+  FAILED
+}
+
+enum CallLifecycleStatus {
+  REQUESTED
+  AUTH_PASSED
+  AUTH_FAILED
+  RINGING
+  ANSWERED
+  REJECTED
+  MISSED
+  CONNECTED
+  ENDED
+  FAILED
+  RESTRICTED
+}
+
+enum RecordingConsentStatus {
+  NOT_REQUESTED
+  PENDING
+  GRANTED
+  DENIED
+  REVOKED
+}
+
+enum AbuseReportCategory {
+  HARASSMENT
+  THREATENING_BEHAVIOUR
+  FRAUD_OR_SCAM
+  SUSPICIOUS_PAYMENT_REQUEST
+  SPAM
+  INAPPROPRIATE_MESSAGES
+  UNWANTED_CALLS
+  PRIVACY_VIOLATION
+  OTHER
+}
+
+enum AbuseReportStatus {
+  OPEN
+  LINKED_TO_CASE
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum ModerationCaseStatus {
+  NEW
+  TRIAGED
+  ASSIGNED
+  UNDER_REVIEW
+  ACTION_REQUIRED
+  RESOLVED
+  FALSE_POSITIVE
+  DUPLICATE
+  ESCALATED
+  CLOSED
+}
+
+enum ModerationActionType {
+  NOTE_ADDED
+  CASE_ASSIGNED
+  STATUS_CHANGED
+  WARNING_ISSUED
+  TEMP_RESTRICTION
+  SESSION_SUSPENDED
+  QR_BLOCKED
+  BLOCK_LIFTED
+  ESCALATED
+  MARKED_FALSE_POSITIVE
+  EVIDENCE_PRESERVED
+  RESOLVED
+  REOPENED
+}
+
+model CommunicationSession {
+  id                    String                     @id @default(uuid()) @db.Uuid
+  sessionReference      String                     @unique
+  sessionTokenHash      String                     @unique
+  linkId                String                     @db.Uuid
+  vehicleId             String                     @db.Uuid
+  communicationType     CommunicationChannelType   @default(CHAT)
+  sessionType           CommunicationSessionType   @default(GUEST)
+  initiatorUserId       String?                    @db.Uuid
+  recipientUserId       String                     @db.Uuid
+  guestSessionReference String?
+  ipSignalHash          String?
+  deviceSignalHash      String?
+  riskScore             Int                        @default(0)
+  riskLevel             CommunicationRiskLevel     @default(LOW)
+  verificationRequired  Boolean                    @default(false)
+  verifiedAt            DateTime?
+  consentVersion        String                     @default("VMC-SAFETY-2026.1")
+  policyAcceptedAt      DateTime?
+  status                CommunicationSessionStatus @default(ACTIVE)
+  restrictedUntil       DateTime?
+  legalHold             Boolean                    @default(false)
+  metadata              Json?
+  retentionExpiresAt    DateTime?
+  createdAt             DateTime                   @default(now())
+  expiresAt             DateTime
+  endedAt               DateTime?
+  updatedAt             DateTime                   @updatedAt
+
+  link            CustomerGarageConnectLink     @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  vehicle         CustomerVehicle               @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  initiatorUser   User?                         @relation("CommInitiatorUser", fields: [initiatorUserId], references: [id], onDelete: SetNull)
+  recipientUser   User                          @relation("CommRecipientUser", fields: [recipientUserId], references: [id], onDelete: Restrict)
+  participants    CommunicationParticipant[]
+  messages        CommunicationMessage[]
+  callRecords     CommunicationCallRecord[]
+  events          CommunicationEvent[]
+  riskAssessments CommunicationRiskAssessment[]
+  abuseReports    AbuseReport[]
+  moderationCases ModerationCase[]
+  safetyAlerts    SafetyAlert[]
+
+  @@index([linkId, status, createdAt])
+  @@index([recipientUserId, status, createdAt])
+  @@index([initiatorUserId, createdAt])
+  @@index([guestSessionReference, createdAt])
+  @@index([ipSignalHash, createdAt])
+  @@index([riskLevel, status])
+  @@index([expiresAt])
+}
+
+model CommunicationParticipant {
+  id                     String   @id @default(uuid()) @db.Uuid
+  communicationSessionId String   @db.Uuid
+  participantReference   String
+  userId                 String?  @db.Uuid
+  participantRole        String
+  ipSignalHash           String?
+  deviceSignalHash       String?
+  consentStatus          String   @default("ACCEPTED")
+  joinedAt               DateTime @default(now())
+  leftAt                 DateTime?
+
+  session CommunicationSession @relation(fields: [communicationSessionId], references: [id], onDelete: Cascade)
+  user    User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([communicationSessionId, participantReference])
+  @@index([userId, joinedAt])
+  @@index([participantReference])
+}
+
+model CommunicationMessage {
+  id                     String                             @id @default(uuid()) @db.Uuid
+  communicationSessionId String                             @db.Uuid
+  senderReference        String
+  senderRole             String
+  messageType            String                             @default("TEXT")
+  encryptedContent       String
+  contentHash            String
+  contentPreviewRedacted String?
+  attachmentReferences   Json?
+  deliveryStatus         CommunicationMessageDeliveryStatus @default(DELIVERED)
+  moderationDecision     String                             @default("ALLOW")
+  riskScore              Int                                @default(0)
+  riskLevel              CommunicationRiskLevel             @default(LOW)
+  warningBanner          String?
+  legalHold              Boolean                            @default(false)
+  retentionExpiresAt     DateTime?
+  deletedAt              DateTime?
+  createdAt              DateTime                           @default(now())
+
+  session         CommunicationSession          @relation(fields: [communicationSessionId], references: [id], onDelete: Cascade)
+  riskAssessments CommunicationRiskAssessment[]
+  events          CommunicationEvent[]
+
+  @@index([communicationSessionId, createdAt])
+  @@index([senderReference, createdAt])
+  @@index([riskLevel, createdAt])
+  @@index([deliveryStatus, createdAt])
+}
+
+model CommunicationCallRecord {
+  id                     String                 @id @default(uuid()) @db.Uuid
+  communicationSessionId String                 @db.Uuid
+  legacyCallRefId        String?                @unique @db.Uuid
+  provider               String                 @default("V_MOTIV_CONNECT")
+  providerReference      String?
+  callerReference        String
+  receiverReference      String
+  status                 CallLifecycleStatus    @default(REQUESTED)
+  startedAt              DateTime               @default(now())
+  answeredAt             DateTime?
+  endedAt                DateTime?
+  endedByRole            String?
+  endReason              String?
+  durationSeconds        Int?
+  visitorRecordingConsent RecordingConsentStatus @default(NOT_REQUESTED)
+  ownerRecordingConsent   RecordingConsentStatus @default(NOT_REQUESTED)
+  recordingConsentStatus  RecordingConsentStatus @default(NOT_REQUESTED)
+  consentNoticeVersion   String?
+  consentRecordedAt      DateTime?
+  metadata               Json?
+  legalHold              Boolean                @default(false)
+  retentionExpiresAt     DateTime?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+
+  session         CommunicationSession          @relation(fields: [communicationSessionId], references: [id], onDelete: Cascade)
+  legacyCallRef   ConnectCallSessionReference?  @relation(fields: [legacyCallRefId], references: [id], onDelete: SetNull)
+  recordings      CallRecording[]
+  events          CommunicationEvent[]
+  riskAssessments CommunicationRiskAssessment[]
+
+  @@index([communicationSessionId, startedAt])
+  @@index([providerReference])
+  @@index([callerReference, startedAt])
+  @@index([status, startedAt])
+}
+
+model CallRecording {
+  id                     String    @id @default(uuid()) @db.Uuid
+  callSessionId          String    @db.Uuid
+  communicationSessionId String    @db.Uuid
+  secureStorageReference String
+  storageProvider        String    @default("ENCRYPTED_VAULT")
+  encryptionKeyId        String    @default("v1")
+  consentRecordReference Json
+  accessClassification   String    @default("RESTRICTED_SAFETY_REVIEW")
+  durationSeconds        Int?
+  sha256Checksum         String?
+  legalHold              Boolean   @default(false)
+  retentionExpiresAt     DateTime
+  deletedAt              DateTime?
+  createdAt              DateTime  @default(now())
+
+  call CommunicationCallRecord @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
+
+  @@index([callSessionId])
+  @@index([communicationSessionId])
+  @@index([retentionExpiresAt, deletedAt])
+}
+
+model CommunicationEvent {
+  id                     String   @id @default(uuid()) @db.Uuid
+  communicationSessionId String   @db.Uuid
+  callSessionId          String?  @db.Uuid
+  messageId              String?  @db.Uuid
+  eventType              String
+  actorReference         String?
+  eventMetadata          Json?
+  idempotencyKey         String?  @unique
+  timestamp              DateTime @default(now())
+
+  session CommunicationSession     @relation(fields: [communicationSessionId], references: [id], onDelete: Cascade)
+  call    CommunicationCallRecord? @relation(fields: [callSessionId], references: [id], onDelete: SetNull)
+  message CommunicationMessage?    @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([communicationSessionId, timestamp])
+  @@index([eventType, timestamp])
+}
+
+model CommunicationRiskAssessment {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  communicationSessionId String                @db.Uuid
+  messageId             String?                @db.Uuid
+  callSessionId         String?                @db.Uuid
+  riskScore             Int
+  riskLevel             CommunicationRiskLevel
+  riskCategory          String
+  detectionReasons      Json
+  detectionMethod       String                 @default("RULE_BASED")
+  modelOrRuleVersion    String                 @default("rules-v1.0.0")
+  confidence            Float                  @default(1.0)
+  recommendedAction     String
+  aiUsed                Boolean                @default(false)
+  isFalsePositive       Boolean                @default(false)
+  correctedByEmployeeId String?                @db.Uuid
+  correctedAt           DateTime?
+  correctionReason      String?
+  createdAt             DateTime               @default(now())
+
+  session       CommunicationSession     @relation(fields: [communicationSessionId], references: [id], onDelete: Cascade)
+  message       CommunicationMessage?    @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  call          CommunicationCallRecord? @relation(fields: [callSessionId], references: [id], onDelete: SetNull)
+  correctedBy   Employee?                @relation("RiskCorrectionActor", fields: [correctedByEmployeeId], references: [userId], onDelete: SetNull)
+  moderationCases ModerationCase[]
+
+  @@index([communicationSessionId, createdAt])
+  @@index([riskLevel, createdAt])
+  @@index([riskCategory, createdAt])
+}
+
+model CommunicationBlock {
+  id                     String    @id @default(uuid()) @db.Uuid
+  blockerUserId          String?   @db.Uuid
+  blockerReference       String
+  blockedReference       String
+  blockedUserId          String?   @db.Uuid
+  blockedGuestRef        String?
+  blockedSignalHash      String?
+  vehicleId              String?   @db.Uuid
+  linkId                 String?   @db.Uuid
+  communicationSessionId String?   @db.Uuid
+  reason                 String
+  scope                  String    @default("RELATIONSHIP")
+  active                 Boolean   @default(true)
+  liftedByEmployeeId     String?   @db.Uuid
+  liftReason             String?
+  liftedAt               DateTime?
+  expiresAt              DateTime?
+  createdAt              DateTime  @default(now())
+
+  blockerUser User? @relation("CommBlockerUser", fields: [blockerUserId], references: [id], onDelete: SetNull)
+  blockedUser User? @relation("CommBlockedUser", fields: [blockedUserId], references: [id], onDelete: SetNull)
+
+  @@index([vehicleId, active])
+  @@index([linkId, active])
+  @@index([blockerReference, blockedReference, active])
+  @@index([blockedSignalHash, active])
+  @@index([blockedUserId, active])
+}
+
+model AbuseReport {
+  id                           String              @id @default(uuid()) @db.Uuid
+  communicationSessionId       String              @db.Uuid
+  callSessionId                String?             @db.Uuid
+  messageId                    String?             @db.Uuid
+  vehicleId                    String?             @db.Uuid
+  linkId                       String?             @db.Uuid
+  reporterReference            String
+  reporterUserId               String?             @db.Uuid
+  reportedParticipantReference String
+  reportedUserId               String?             @db.Uuid
+  category                     AbuseReportCategory
+  description                  String?
+  evidenceRefs                 Json?
+  status                       AbuseReportStatus   @default(OPEN)
+  moderationCaseId             String?             @db.Uuid
+  legalHold                    Boolean             @default(true)
+  retentionExpiresAt           DateTime?
+  createdAt                    DateTime            @default(now())
+  updatedAt                    DateTime            @updatedAt
+
+  session        CommunicationSession @relation(fields: [communicationSessionId], references: [id], onDelete: Cascade)
+  reporterUser   User?                @relation("AbuseReporterUser", fields: [reporterUserId], references: [id], onDelete: SetNull)
+  reportedUser   User?                @relation("AbuseReportedUser", fields: [reportedUserId], references: [id], onDelete: SetNull)
+  moderationCase ModerationCase?      @relation(fields: [moderationCaseId], references: [id], onDelete: SetNull)
+
+  @@index([communicationSessionId, createdAt])
+  @@index([status, category])
+  @@index([moderationCaseId])
+}
+
+model ModerationCase {
+  id                     String                 @id @default(uuid()) @db.Uuid
+  caseNumber             String                 @unique
+  communicationSessionId String                 @db.Uuid
+  riskAssessmentId       String?                @db.Uuid
+  vehicleId              String?                @db.Uuid
+  linkId                 String?                @db.Uuid
+  qrCodePreview          String?
+  assignedEmployeeId     String?                @db.Uuid
+  status                 ModerationCaseStatus   @default(NEW)
+  priority               CommunicationRiskLevel @default(MEDIUM)
+  riskScore              Int                    @default(0)
+  riskCategory           String                 @default("GENERAL")
+  evidenceSnapshot       Json?
+  evidenceHash           String?
+  legalHold              Boolean                @default(true)
+  summary                String?
+  resolution             String?
+  resolvedAt             DateTime?
+  retentionExpiresAt     DateTime?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+
+  session          CommunicationSession         @relation(fields: [communicationSessionId], references: [id], onDelete: Cascade)
+  riskAssessment   CommunicationRiskAssessment? @relation(fields: [riskAssessmentId], references: [id], onDelete: SetNull)
+  assignedEmployee Employee?                    @relation("ModerationCaseAssignee", fields: [assignedEmployeeId], references: [userId], onDelete: SetNull)
+  actions          ModerationAction[]
+  reports          AbuseReport[]
+  alerts           SafetyAlert[]
+
+  @@index([status, priority, createdAt])
+  @@index([assignedEmployeeId, status])
+  @@index([communicationSessionId])
+  @@index([vehicleId])
+}
+
+model ModerationAction {
+  id               String               @id @default(uuid()) @db.Uuid
+  moderationCaseId String               @db.Uuid
+  employeeId       String               @db.Uuid
+  actionType       ModerationActionType
+  reason           String
+  durationMinutes  Int?
+  previousStatus   ModerationCaseStatus?
+  newStatus        ModerationCaseStatus?
+  metadata         Json?
+  createdAt        DateTime             @default(now())
+
+  moderationCase ModerationCase @relation(fields: [moderationCaseId], references: [id], onDelete: Cascade)
+  employee       Employee       @relation("ModerationActionActor", fields: [employeeId], references: [userId], onDelete: Restrict)
+
+  @@index([moderationCaseId, createdAt])
+  @@index([employeeId, createdAt])
+}
+
+model SafetyAlert {
+  id                     String                 @id @default(uuid()) @db.Uuid
+  alertCode              String                 @unique
+  communicationSessionId String                 @db.Uuid
+  moderationCaseId       String?                @db.Uuid
+  userOrGuestRef         String
+  vehicleQrRef           String
+  riskLevel              CommunicationRiskLevel
+  detectionReason        String
+  relatedEventIds        Json?
+  reviewStatus           ModerationCaseStatus   @default(NEW)
+  assignedReviewerId     String?                @db.Uuid
+  resolutionStatus       String?
+  isEscalated            Boolean                @default(false)
+  acknowledgedAt         DateTime?
+  resolvedAt             DateTime?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+
+  session          CommunicationSession @relation(fields: [communicationSessionId], references: [id], onDelete: Cascade)
+  moderationCase   ModerationCase?      @relation(fields: [moderationCaseId], references: [id], onDelete: SetNull)
+  assignedReviewer Employee?            @relation("SafetyAlertReviewer", fields: [assignedReviewerId], references: [userId], onDelete: SetNull)
+
+  @@index([reviewStatus, riskLevel, createdAt])
+  @@index([communicationSessionId])
+  @@index([assignedReviewerId, reviewStatus])
+}
+
+model CommunicationAuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  employeeId     String?  @db.Uuid
+  actorReference String
+  action         String
+  resourceType   String
+  resourceId     String
+  reason         String
+  ipAddress      String?
+  correlationId  String?
+  metadata       Json?
+  integrityHash  String
+  timestamp      DateTime @default(now())
+
+  employee Employee? @relation("CommAuditEmployee", fields: [employeeId], references: [userId], onDelete: SetNull)
+
+  @@index([action, timestamp])
+  @@index([resourceType, resourceId, timestamp])
+  @@index([employeeId, timestamp])
+}
+
+model CommunicationWebhookEvent {
+  id                String    @id @default(uuid()) @db.Uuid
+  provider          String
+  providerEventId   String
+  eventType         String
+  payload           Json
+  signatureVerified Boolean   @default(false)
+  processedAt       DateTime?
+  createdAt         DateTime  @default(now())
+
+  @@unique([provider, providerEventId])
+  @@index([createdAt])
 }
