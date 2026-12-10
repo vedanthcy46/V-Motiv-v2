@@ -36,6 +36,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { confirmAction } from '../components/ConfirmModal';
 import * as ImagePicker from 'expo-image-picker';
 import {
   mediaDevices,
@@ -647,10 +648,18 @@ export function ConnectGuestScreen() {
           accessibilityLabel="Go back"
           onPress={() => {
             if (isSessionActive) {
-              Alert.alert('End Active Session?', 'Leaving will disconnect the private call/chat.', [
-                { text: 'Stay', style: 'cancel' },
-                { text: 'End & Leave', style: 'destructive', onPress: () => { endSession(); navigation.goBack(); } },
-              ]);
+              void confirmAction({
+                title: 'End Active Session?',
+                message: 'Leaving will disconnect the private call or chat session.',
+                confirmText: 'End & Leave',
+                cancelText: 'Stay',
+                tone: 'danger',
+                icon: 'warning',
+              }).then((ok) => {
+                if (!ok) return;
+                endSession();
+                navigation.goBack();
+              });
             } else {
               navigation.goBack();
             }

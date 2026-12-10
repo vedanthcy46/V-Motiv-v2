@@ -1,9 +1,15 @@
 import zlib from 'node:zlib';
 import QRCode from 'qrcode';
 import { VMOTIV_QR_LOGO_RGBA_ZLIB_B64, VMOTIV_QR_LOGO_SIZE } from './connect-qr-logo.js';
+import {
+  VMOTIV_STICKER_CARD_HEIGHT,
+  VMOTIV_STICKER_CARD_WIDTH,
+  VMOTIV_STICKER_QR_SLOT,
+  VMOTIV_STICKER_TEMPLATE_RGBA_ZLIB_B64,
+} from './connect-qr-template.js';
 
-const DEFAULT_OUTPUT_SIZE = 1024;
-const QUIET_ZONE_MODULES = 3;
+const DEFAULT_QR_SIZE = 1024;
+const QUIET_ZONE_MODULES = 2;
 
 // V MOTIV brand colors (Navy #061A38, Gold #F7B503, White #FFFFFF)
 const NAVY: readonly [number, number, number] = [6, 26, 56];
@@ -11,6 +17,7 @@ const GOLD: readonly [number, number, number] = [247, 181, 3];
 const WHITE: readonly [number, number, number] = [255, 255, 255];
 
 let cachedLogoRgba: Uint8Array | null = null;
+let cachedTemplateRgba: Uint8Array | null = null;
 
 function getLogoRgba(): Uint8Array {
   if (!cachedLogoRgba) {
@@ -19,6 +26,15 @@ function getLogoRgba(): Uint8Array {
     );
   }
   return cachedLogoRgba;
+}
+
+function getTemplateRgba(): Uint8Array {
+  if (!cachedTemplateRgba) {
+    cachedTemplateRgba = new Uint8Array(
+      zlib.inflateSync(Buffer.from(VMOTIV_STICKER_TEMPLATE_RGBA_ZLIB_B64, 'base64')),
+    );
+  }
+  return cachedTemplateRgba;
 }
 
 /** Precomputed IEEE 802.3 CRC-32 lookup table for pure-JS PNG chunk encoding. */
@@ -122,15 +138,8 @@ function blendPixel(
   canvas[idx + 3] = 255;
 }
 
-/**
- * Generates a high-error-correction ('H', 30% recovery) V MOTIV Connect QR sticker PNG
- * with the V MOTIV App Logo framed in a PhonePe/GPay-style center badge.
- */
-export function generateBrandedConnectQrPng(
-  publicUrl: string,
-  options?: { size?: number },
-): Buffer {
-  const size = Math.max(512, Math.min(2048, Math.round(options?.size ?? DEFAULT_OUTPUT_SIZE)));
+/** Renders the square high-error-correction ('H') QR code with center V MOTIV App Logo into an RGBA buffer. */
+function renderBrandedQrRgba(publicUrl: string, size: number): Uint8Array {
   const qr = QRCode.create(publicUrl, { errorCorrectionLevel: 'H' });
   const moduleCount = qr.modules.size;
   const totalCells = moduleCount + QUIET_ZONE_MODULES * 2;
@@ -163,16 +172,16 @@ export function generateBrandedConnectQrPng(
 
   // PhonePe/GPay-style center emblem:
   // Keeps center cutout <= 24% of QR width (under 6% area, well within Level H 30% recovery).
-  const scale = size / DEFAULT_OUTPUT_SIZE;
+  const scale = size / DEFAULT_QR_SIZE;
   const center = size / 2;
   const logoRgba = getLogoRgba();
-  const logoHalf = (VMOTIV_QR_LOGO_SIZE * scale) / 2; // 98px at 1024
+  const logoHalf = (VMOTIV_QR_LOGO_SIZE * scale) / 2;
   const logoRadius = 34 * scale;
 
-  const goldRingHalf = 104 * scale; // crisp 3px gold trim frame
+  const goldRingHalf = 104 * scale;
   const goldRingRadius = 38 * scale;
 
-  const haloHalf = 122 * scale; // white protective padding separating QR dots from badge
+  const haloHalf = 122 * scale;
   const haloRadius = 48 * scale;
 
   const minBound = Math.max(0, Math.floor(center - haloHalf - 2));
@@ -184,29 +193,22 @@ export function generateBrandedConnectQrPng(
       const dx = x + 0.5 - center;
       const idx = (y * size + x) * 4;
 
-      // 1. White outer protective cutout halo
       const haloDist = roundedSquareSdf(dx, dy, haloHalf, haloRadius);
       if (haloDist > 1) continue;
-      const haloAlpha = clamp01(0.75 - haloDist);
-      blendPixel(canvas, idx, WHITE[0], WHITE[1], WHITE[2], haloAlpha);
+      blendPixel(canvas, idx, WHITE[0], WHITE[1], WHITE[2], clamp01(0.75 - haloDist));
 
-      // 2. Subtle gold border frame
       const goldDist = roundedSquareSdf(dx, dy, goldRingHalf, goldRingRadius);
       if (goldDist <= 1) {
-        const goldAlpha = clamp01(0.75 - goldDist);
-        blendPixel(canvas, idx, GOLD[0], GOLD[1], GOLD[2], goldAlpha);
+        blendPixel(canvas, idx, GOLD[0], GOLD[1], GOLD[2], clamp01(0.75 - goldDist));
       }
 
-      // 3. White inner lip between gold trim and navy app logo (PhonePe/GPay depth)
       const innerGapHalf = logoHalf + 3 * scale;
       const innerGapRadius = logoRadius + 2 * scale;
       const innerGapDist = roundedSquareSdf(dx, dy, innerGapHalf, innerGapRadius);
       if (innerGapDist <= 1) {
-        const gapAlpha = clamp01(0.75 - innerGapDist);
-        blendPixel(canvas, idx, WHITE[0], WHITE[1], WHITE[2], gapAlpha);
+        blendPixel(canvas, idx, WHITE[0], WHITE[1], WHITE[2], clamp01(0.75 - innerGapDist));
       }
 
-      // 4. V MOTIV App Logo badge
       const logoDist = roundedSquareSdf(dx, dy, logoHalf, logoRadius);
       if (logoDist <= 1) {
         const logoAlpha = clamp01(0.75 - logoDist);
@@ -227,5 +229,39 @@ export function generateBrandedConnectQrPng(
     }
   }
 
-  return encodePngRgba(size, size, canvas);
+  return canvas;
+}
+
+/**
+ * Generates the printable V MOTIV Connect PNG sticker:
+ * - `'card'` (default, 1600x900): Branded QR code (with center App Logo) on the LEFT,
+ *   and "When to Scan", 3-step contact guide, and "About V MOTIV App" info on the RIGHT.
+ * - `'qr-only'`: Square standalone branded QR PNG with center App Logo.
+ */
+export function generateBrandedConnectQrPng(
+  publicUrl: string,
+  options?: { size?: number; layout?: 'card' | 'qr-only' },
+): Buffer {
+  if (options?.layout === 'qr-only') {
+    const size = Math.max(512, Math.min(2048, Math.round(options?.size ?? DEFAULT_QR_SIZE)));
+    const qrRgba = renderBrandedQrRgba(publicUrl, size);
+    return encodePngRgba(size, size, qrRgba);
+  }
+
+  const cardWidth = VMOTIV_STICKER_CARD_WIDTH;
+  const cardHeight = VMOTIV_STICKER_CARD_HEIGHT;
+  const slot = VMOTIV_STICKER_QR_SLOT;
+
+  const cardCanvas = new Uint8Array(getTemplateRgba());
+  const qrRgba = renderBrandedQrRgba(publicUrl, slot.size);
+
+  // Blit the branded QR square cleanly into the left QR slot
+  const rowBytes = slot.size * 4;
+  for (let row = 0; row < slot.size; row++) {
+    const srcStart = row * rowBytes;
+    const dstStart = ((slot.y + row) * cardWidth + slot.x) * 4;
+    cardCanvas.set(qrRgba.subarray(srcStart, srcStart + rowBytes), dstStart);
+  }
+
+  return encodePngRgba(cardWidth, cardHeight, cardCanvas);
 }

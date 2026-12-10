@@ -26,6 +26,7 @@ import {
   PanResponder,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { confirmAction } from './ConfirmModal';
 import {
   Menu,
   X,
@@ -685,8 +686,18 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
                   {state === 'signed-in' ? (
                     <TouchableOpacity
                       onPress={() => {
-                        closeSidebar();
-                        void signOut();
+                        void confirmAction({
+                          title: 'Sign Out of V MOTIV?',
+                          message: 'Your saved searches, bookings, and vehicle alerts will remain available when you sign back in.',
+                          confirmText: 'Sign Out',
+                          cancelText: 'Cancel',
+                          tone: 'danger',
+                          icon: 'logout',
+                        }).then((ok) => {
+                          if (!ok) return;
+                          closeSidebar();
+                          void signOut();
+                        });
                       }}
                       style={styles.authActionBtn}
                       activeOpacity={0.75}

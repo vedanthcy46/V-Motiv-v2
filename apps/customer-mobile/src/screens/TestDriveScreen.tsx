@@ -30,6 +30,7 @@ import type { CustomerAddress, SupportedCity } from '../types';
 import { safeBottom } from '../layout/safe-layout';
 import { KeyboardAvoider } from '../components/KeyboardAvoider';
 import { KeyboardScrollView } from '../components/KeyboardScrollView';
+import { confirmAction } from '../components/ConfirmModal';
 
 const SLOTS = ['10:00-12:00', '12:00-14:00', '15:00-17:00'] as const;
 
@@ -84,6 +85,16 @@ export function TestDriveScreen({ route, navigation }: NativeStackScreenProps<Ro
       setError('Please provide a complete doorstep delivery address (minimum 10 characters).');
       return;
     }
+
+    const ok = await confirmAction({
+      title: 'Book Test Drive?',
+      message: `Confirm your test drive request for ${title} on ${date} (${slot}) in ${serviceCity}?`,
+      confirmText: 'Book Test Drive',
+      cancelText: 'Review',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!ok) return;
 
     setBusy(true);
     setError('');

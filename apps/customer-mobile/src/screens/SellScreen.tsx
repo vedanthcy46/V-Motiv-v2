@@ -27,6 +27,7 @@ import {
   Sparkles,
 } from 'lucide-react-native';
 import { customer, type InstantValuationSummary } from '../services/customer';
+import { confirmAction } from '../components/ConfirmModal';
 import { useAuth } from '../auth/AuthProvider';
 import { AuthScreen } from './AuthScreen';
 import { BrandLogo } from '../components/BrandLogo';
@@ -609,6 +610,15 @@ export function SellScreen() {
 
   const handleSubmit = async () => {
     if (!validateStep(1) || !validateStep(2) || !validateStep(5) || !validateStep(6)) return;
+    const ok = await confirmAction({
+      title: 'Submit Vehicle Selling Request?',
+      message: `Submit ${manufacturingYear} ${make.trim()} ${model.trim()} for V MOTIV inspection and valuation?`,
+      confirmText: 'Submit Request',
+      cancelText: 'Review',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!ok) return;
     setBusy(true);
     setError('');
     try {

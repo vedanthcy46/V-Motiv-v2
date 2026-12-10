@@ -14,6 +14,7 @@ import {
 import { ShieldAlert, Ban, X } from 'lucide-react-native';
 import type { ConnectAbuseCategory } from '../services/connect-public';
 import { radius, space, useAppTheme } from '../theme';
+import { confirmAction, ConfirmModalPortal } from './ConfirmModal';
 
 const REPORT_CATEGORIES: Array<{ key: ConnectAbuseCategory; label: string }> = [
   { key: 'HARASSMENT', label: 'Harassment' },
@@ -53,6 +54,19 @@ export function ConnectSafetyModal({
   const [submitting, setSubmitting] = useState(false);
 
   const handleReport = async () => {
+    const selectedLabel = REPORT_CATEGORIES.find(c => c.key === category)?.label || 'Safety concern';
+    const confirmed = await confirmAction({
+      title: alsoBlock ? 'Submit Report & Block?' : 'Submit Safety Report?',
+      message: alsoBlock
+        ? `Report this contact for "${selectedLabel}" and block them immediately?`
+        : `Submit a Trust & Safety report for "${selectedLabel}"?`,
+      confirmText: alsoBlock ? 'Report & Block' : 'Submit Report',
+      cancelText: 'Cancel',
+      tone: alsoBlock ? 'danger' : 'warning',
+      icon: 'shield',
+    });
+    if (!confirmed) return;
+
     setSubmitting(true);
     try {
       await onSubmitReport({
@@ -69,30 +83,27 @@ export function ConnectSafetyModal({
     }
   };
 
-  const handleQuickBlock = () => {
+  const handleQuickBlock = async () => {
     if (!onBlockOnly) return;
-    Alert.alert(
-      'Block Immediately?',
-      'They will immediately be prevented from calling or messaging you on this contact link.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Block Now',
-          style: 'destructive',
-          onPress: async () => {
-            setSubmitting(true);
-            try {
-              await onBlockOnly();
-              onClose();
-            } catch (err: any) {
-              Alert.alert('Block failed', err?.message || 'Please try again.');
-            } finally {
-              setSubmitting(false);
-            }
-          },
-        },
-      ],
-    );
+    const confirmed = await confirmAction({
+      title: 'Block Immediately?',
+      message: 'They will immediately be prevented from calling or messaging you on this contact link.',
+      confirmText: 'Block Now',
+      cancelText: 'Cancel',
+      tone: 'danger',
+      icon: 'shield',
+    });
+    if (!confirmed) return;
+
+    setSubmitting(true);
+    try {
+      await onBlockOnly();
+      onClose();
+    } catch (err: any) {
+      Alert.alert('Block failed', err?.message || 'Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -200,6 +211,7 @@ export function ConnectSafetyModal({
           </View>
         </View>
       </View>
+      {visible ? <ConfirmModalPortal /> : null}
     </Modal>
   );
 }

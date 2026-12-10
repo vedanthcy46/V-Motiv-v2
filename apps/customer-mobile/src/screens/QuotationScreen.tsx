@@ -4,6 +4,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ArrowLeft, CheckCircle2, Clock, FileText, XCircle } from 'lucide-react-native';
 import { customer } from '../services/customer';
+import { confirmAction } from '../components/ConfirmModal';
 import { formatPaise, friendlyError } from '../format';
 import { radius, space, useAppTheme, type ThemeColors } from '../theme';
 import type { RootStack } from '../navigation/types';
@@ -40,6 +41,17 @@ export function QuotationScreen({ route, navigation }: Props) {
 
   async function respond(decision: 'ACCEPT' | 'DECLINE') {
     if (busy) return;
+    if (decision === 'DECLINE') {
+      const ok = await confirmAction({
+        title: 'Decline This Quotation?',
+        message: `Are you sure you want to decline this quotation${quote?.listing?.title ? ` for ${quote.listing.title}` : ''}?`,
+        confirmText: 'Decline Quotation',
+        cancelText: 'Keep Reviewing',
+        tone: 'danger',
+        icon: 'warning',
+      });
+      if (!ok) return;
+    }
     setBusy(decision);
     try {
       await customer.respondToQuotation(quotationId, decision, decision === 'DECLINE' ? reason.trim() || undefined : undefined);
@@ -61,10 +73,16 @@ export function QuotationScreen({ route, navigation }: Props) {
 
   function confirmAccept() {
     if (!quote) return;
-    Alert.alert('Accept this quotation?', `You agree to buy ${quote.listing?.title ?? 'this car'} for ${formatPaise(quote.finalAmountPaise)}. The car will be reserved for you.`, [
-      { text: 'Not yet', style: 'cancel' },
-      { text: 'Accept', onPress: () => void respond('ACCEPT') },
-    ]);
+    void confirmAction({
+      title: 'Accept This Quotation?',
+      message: `You agree to buy ${quote.listing?.title ?? 'this car'} for ${formatPaise(quote.finalAmountPaise)}. The car will be reserved for you.`,
+      confirmText: 'Accept Quotation',
+      cancelText: 'Not Yet',
+      tone: 'primary',
+      icon: 'check',
+    }).then((ok) => {
+      if (ok) void respond('ACCEPT');
+    });
   }
 
   const header = (

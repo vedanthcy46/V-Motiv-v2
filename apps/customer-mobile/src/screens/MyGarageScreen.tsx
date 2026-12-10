@@ -58,6 +58,7 @@ import { AuthScreen } from './AuthScreen';
 import { BrandLogo } from '../components/BrandLogo';
 import { CarBrandLogo } from '../components/CarBrandLogo';
 import { useKeyboard } from '../components/KeyboardAwareFormScreen';
+import { confirmAction, ConfirmModalPortal } from '../components/ConfirmModal';
 import {
   archiveCustomerVehicle,
   createCustomerVehicle,
@@ -123,6 +124,7 @@ export function MyGarageScreen() {
   const [connectTab, setConnectTab] = useState<'GENERATE' | 'ORDER'>('GENERATE');
   const [stickerUrl, setStickerUrl] = useState<string | null>(null);
   const [stickerImageUrl, setStickerImageUrl] = useState<string | null>(null);
+  const [qrImageUrl, setQrImageUrl] = useState<string | null>(null);
   const [connectSubmitting, setConnectSubmitting] = useState(false);
   const [safetyModalVisible, setSafetyModalVisible] = useState(false);
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -212,11 +214,13 @@ export function MyGarageScreen() {
     setLoadingConnectDetails(true);
     setStickerUrl(null);
     setStickerImageUrl(null);
+    setQrImageUrl(null);
     setConnectTab('GENERATE');
     try {
       const details = await fetchConnectStatus(vehicle.id);
       setConnectDetails(details);
       setStickerImageUrl(details.link?.stickerImageUrl || null);
+      setQrImageUrl(details.link?.qrImageUrl || details.link?.stickerImageUrl || null);
       setConnectStatuses(prev => ({ ...prev, [vehicle.id]: details }));
     } catch {
       setConnectDetails(null);
@@ -225,13 +229,25 @@ export function MyGarageScreen() {
     }
   }, []);
 
-  const handleGenerateSticker = async () => {
+  const handleGenerateSticker = async (skipConfirm = false) => {
     if (!activeConnectVehicle) return;
+    if (!skipConfirm) {
+      const ok = await confirmAction({
+        title: 'Generate QR Sticker?',
+        message: `Create a privacy-shielded V MOTIV Connect QR sticker for ${activeConnectVehicle.make} ${activeConnectVehicle.model}?`,
+        confirmText: 'Generate QR',
+        cancelText: 'Cancel',
+        tone: 'primary',
+        icon: 'qr',
+      });
+      if (!ok) return;
+    }
     setConnectSubmitting(true);
     try {
       const res = await issueConnectSticker(activeConnectVehicle.id);
       setStickerUrl(res.stickerUrl);
       setStickerImageUrl(res.stickerImageUrl);
+      setQrImageUrl(res.qrImageUrl || res.stickerImageUrl);
       const updated = await fetchConnectStatus(activeConnectVehicle.id);
       setConnectDetails(updated);
       setConnectStatuses(prev => ({ ...prev, [activeConnectVehicle.id]: updated }));
@@ -298,15 +314,18 @@ export function MyGarageScreen() {
     );
   };
 
-  const confirmReplacementSticker = () => {
-    Alert.alert(
-      'Generate a replacement sticker?',
-      'The existing QR will stop working immediately. Only generate a replacement if you have lost the old sticker or need a fresh print.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Generate replacement', style: 'destructive', onPress: () => void handleGenerateSticker() },
-      ],
-    );
+  const confirmReplacementSticker = async () => {
+    const ok = await confirmAction({
+      title: 'Generate a replacement sticker?',
+      message: 'The existing QR will stop working immediately. Only generate a replacement if you have lost the old sticker or need a fresh print.',
+      confirmText: 'Generate Replacement',
+      cancelText: 'Keep Current',
+      tone: 'danger',
+      icon: 'qr',
+    });
+    if (ok) {
+      void handleGenerateSticker(true);
+    }
   };
 
   const handleOrderSticker = async () => {
@@ -315,6 +334,15 @@ export function MyGarageScreen() {
       Alert.alert('Incomplete Address', 'Please provide your address, city, and pincode for sticker dispatch.');
       return;
     }
+    const ok = await confirmAction({
+      title: 'Confirm Sticker Order',
+      message: `Dispatch printed V MOTIV Connect sticker to ${deliveryAddress.trim()}, ${deliveryCity.trim()} - ${deliveryPincode.trim()}?`,
+      confirmText: 'Place Order',
+      cancelText: 'Cancel',
+      tone: 'primary',
+      icon: 'qr',
+    });
+    if (!ok) return;
     setConnectSubmitting(true);
     try {
       const res = await requestConnectSticker(activeConnectVehicle.id, {
@@ -344,6 +372,18 @@ export function MyGarageScreen() {
     if (!activeConnectVehicle || !connectDetails?.link) return;
     const currentEnabled = connectDetails.link.status === 'ACTIVE';
     const newEnabled = !currentEnabled;
+    const ok = await confirmAction({
+      title: newEnabled ? 'Resume Passerby Alerts?' : 'Pause Passerby Alerts?',
+      message: newEnabled
+        ? 'Allow people scanning your QR sticker to send alerts, chat, or request masked calls again.'
+        : 'Passersby scanning your sticker will be told alerts are temporarily paused.',
+      confirmText: newEnabled ? 'Resume Alerts' : 'Pause Alerts',
+      cancelText: 'Cancel',
+      tone: newEnabled ? 'primary' : 'warning',
+      icon: 'shield',
+    });
+    if (!ok) return;
+
     setConnectSubmitting(true);
     try {
       await toggleConnectStatus(activeConnectVehicle.id, newEnabled);
@@ -360,6 +400,18 @@ export function MyGarageScreen() {
   /** Allow or stop calls / chat from passers-by on this car's sticker. Shows the change at once and puts it back if the server refuses. */
   const handleContactPreference = async (key: 'callingEnabled' | 'messagingEnabled', value: boolean) => {
     if (!activeConnectVehicle || !connectDetails?.link) return;
+    if (!value) {
+      const label = key === 'callingEnabled' ? 'voice calls' : 'chat messages';
+      const ok = await confirmAction({
+        title: `Turn off ${label}?`,
+        message: `Passersby scanning your sticker will no longer be able to start ${label}.`,
+        confirmText: 'Turn Off',
+        cancelText: 'Keep Enabled',
+        tone: 'warning',
+        icon: 'shield',
+      });
+      if (!ok) return;
+    }
     const vehicleId = activeConnectVehicle.id;
     const previous = connectDetails;
     const apply = (info: GarageConnectInfo): GarageConnectInfo => (info.link ? { ...info, link: { ...info.link, [key]: value } } : info);
@@ -374,33 +426,30 @@ export function MyGarageScreen() {
     }
   };
 
-  const handleRevokeConnect = () => {
+  const handleRevokeConnect = async () => {
     if (!activeConnectVehicle) return;
-    Alert.alert(
-      'Revoke QR Sticker?',
-      'Warning: Revoking this QR sticker will permanently deactivate it. Passerbys scanning the sticker will be notified that it is no longer valid. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Yes, Revoke Sticker',
-          style: 'destructive',
-          onPress: async () => {
-            setConnectSubmitting(true);
-            try {
-              await revokeConnectQR(activeConnectVehicle.id, 'Customer requested revocation from garage');
-              Alert.alert('Revoked', 'The QR sticker has been permanently revoked.');
-              const updated = await fetchConnectStatus(activeConnectVehicle.id);
-              setConnectDetails(updated);
-              setConnectStatuses(prev => ({ ...prev, [activeConnectVehicle.id]: updated }));
-            } catch (err: any) {
-              Alert.alert('Revocation Error', err.message || 'Failed to revoke sticker');
-            } finally {
-              setConnectSubmitting(false);
-            }
-          },
-        },
-      ]
-    );
+    const ok = await confirmAction({
+      title: 'Revoke QR Sticker?',
+      message: 'Revoking this QR sticker will permanently deactivate it. Passersby scanning the sticker will be notified that it is no longer valid. This cannot be undone.',
+      confirmText: 'Yes, Revoke Sticker',
+      cancelText: 'Keep Active',
+      tone: 'danger',
+      icon: 'qr',
+    });
+    if (!ok) return;
+
+    setConnectSubmitting(true);
+    try {
+      await revokeConnectQR(activeConnectVehicle.id, 'Customer requested revocation from garage');
+      Alert.alert('Revoked', 'The QR sticker has been permanently revoked.');
+      const updated = await fetchConnectStatus(activeConnectVehicle.id);
+      setConnectDetails(updated);
+      setConnectStatuses(prev => ({ ...prev, [activeConnectVehicle.id]: updated }));
+    } catch (err: any) {
+      Alert.alert('Revocation Error', err.message || 'Failed to revoke sticker');
+    } finally {
+      setConnectSubmitting(false);
+    }
   };
 
   const handleMarkAlertRead = async (alertId: string) => {
@@ -522,6 +571,18 @@ export function MyGarageScreen() {
       return;
     }
 
+    const ok = await confirmAction({
+      title: editingVehicle ? 'Update Vehicle Details?' : 'Add Car to My Garage?',
+      message: editingVehicle
+        ? `Save updated details for ${make.trim()} ${model.trim()} (${yearNum})?`
+        : `Add ${yearNum} ${make.trim()} ${model.trim()} to your V MOTIV Garage?`,
+      confirmText: editingVehicle ? 'Update Car' : 'Add Car',
+      cancelText: 'Cancel',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!ok) return;
+
     setSubmitting(true);
     try {
       if (editingVehicle) {
@@ -567,6 +628,15 @@ export function MyGarageScreen() {
 
   const handleSetPreferred = async (vehicle: CustomerVehicle) => {
     if (vehicle.isPreferred) return;
+    const ok = await confirmAction({
+      title: 'Set Primary Garage Car?',
+      message: `Make ${vehicle.make} ${vehicle.model} your default vehicle for bookings and Connect alerts?`,
+      confirmText: 'Set Primary',
+      cancelText: 'Cancel',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!ok) return;
     try {
       setVehicles(prev => prev.map(v => ({ ...v, isPreferred: v.id === vehicle.id })));
       await updateCustomerVehicle(vehicle.id, { isPreferred: true });
@@ -576,27 +646,23 @@ export function MyGarageScreen() {
     }
   };
 
-  const handleArchive = (vehicle: CustomerVehicle) => {
-    Alert.alert(
-      'Archive Car',
-      `Are you sure you want to remove ${vehicle.make} ${vehicle.model} from your active garage? Your service and invoice history will remain preserved.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Archive',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await archiveCustomerVehicle(vehicle.id);
-              setVehicles(prev => prev.filter(v => v.id !== vehicle.id));
-              void loadVehicles();
-            } catch (err: any) {
-              Alert.alert('Cannot Archive', err?.message || 'Failed to archive vehicle.');
-            }
-          },
-        },
-      ]
-    );
+  const handleArchive = async (vehicle: CustomerVehicle) => {
+    const ok = await confirmAction({
+      title: 'Remove Car from Garage?',
+      message: `Are you sure you want to remove ${vehicle.make} ${vehicle.model} from your active garage? Your service and invoice history will remain preserved.`,
+      confirmText: 'Remove Car',
+      cancelText: 'Keep Car',
+      tone: 'danger',
+      icon: 'trash',
+    });
+    if (!ok) return;
+    try {
+      await archiveCustomerVehicle(vehicle.id);
+      setVehicles(prev => prev.filter(v => v.id !== vehicle.id));
+      void loadVehicles();
+    } catch (err: any) {
+      Alert.alert('Cannot Archive', err?.message || 'Failed to archive vehicle.');
+    }
   };
 
   const canGoBack = navigation.canGoBack();
@@ -1343,6 +1409,7 @@ export function MyGarageScreen() {
           </View>
         </KeyboardAvoider>
       </View>
+      {modalVisible ? <ConfirmModalPortal /> : null}
     </Modal>
 
     {/* V MOTIV Connect™ Management Modal */}
@@ -1475,7 +1542,7 @@ export function MyGarageScreen() {
                         </Text>
 
                         <TouchableOpacity
-                          onPress={handleGenerateSticker}
+                          onPress={() => void handleGenerateSticker()}
                           disabled={connectSubmitting}
                           style={[styles.saveBtn, { backgroundColor: c.accent, marginTop: 12 }]}
                         >
@@ -1627,15 +1694,14 @@ export function MyGarageScreen() {
                       </View>
                     </View>
 
-                    {stickerImageUrl ? (
+                    {(qrImageUrl || stickerImageUrl) ? (
                       <View style={[styles.generatedStickerCard, { backgroundColor: isDark ? '#14253E' : '#FFFFFF', borderColor: isDark ? '#1F3F6D' : c.accent }]}>
                         <Text style={[styles.generatedStickerEyebrow, { color: isDark ? c.accent : '#9A6500' }]}>READY TO PRINT</Text>
-                        <Text style={[styles.generatedStickerTitle, { color: c.text }]}>Your V MOTIV Connect sticker</Text>
-                        <Text style={[styles.generatedStickerText, { color: c.textMuted }]}>Stored securely in Cloudinary. Print it and place it inside the windscreen.</Text>
+                        <Text style={[styles.generatedStickerTitle, { color: c.text }]}>Your V MOTIV Connect QR</Text>
+                        <Text style={[styles.generatedStickerText, { color: c.textMuted }]}>Save or share below to download the printable sticker card with scan instructions &amp; V MOTIV App guide alongside this QR.</Text>
                         <View style={[styles.generatedQrWrap, { backgroundColor: '#FFFFFF', borderColor: isDark ? '#1F3F6D' : '#DCE7F5' }]}>
-                          <Image source={{ uri: stickerImageUrl }} style={styles.generatedQrImage} accessibilityLabel="Generated V MOTIV Connect QR sticker" />
+                          <Image source={{ uri: qrImageUrl || stickerImageUrl || '' }} style={styles.generatedQrImage} resizeMode="contain" accessibilityLabel="Generated V MOTIV Connect QR code" />
                         </View>
-                        <Text selectable style={[styles.generatedStickerUrl, { color: c.textMuted }]} numberOfLines={2}>{stickerImageUrl}</Text>
                         <TouchableOpacity onPress={() => void handleShareSticker()} style={[styles.saveBtn, { backgroundColor: c.accent, width: '100%', marginBottom: 0 }]}>
                           <Text style={styles.saveBtnText}>Save or share sticker</Text>
                         </TouchableOpacity>
@@ -1791,6 +1857,7 @@ export function MyGarageScreen() {
           </View>
         </KeyboardAvoider>
       </View>
+      {connectModalVisible ? <ConfirmModalPortal /> : null}
     </Modal>
 
     {/* Modal for viewing enlarged alert photo */}

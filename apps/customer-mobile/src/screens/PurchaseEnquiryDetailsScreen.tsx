@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { confirmAction } from '../components/ConfirmModal';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   AlertCircle,
@@ -78,29 +79,25 @@ export function PurchaseEnquiryDetailsScreen({ route, navigation }: Props) {
   }
 
   async function handleCancelEnquiry() {
-    Alert.alert(
-      'Withdraw Enquiry',
-      'Are you sure you want to withdraw this purchase enquiry?',
-      [
-        { text: 'Keep Enquiry', style: 'cancel' },
-        {
-          text: 'Yes, Withdraw',
-          style: 'destructive',
-          onPress: async () => {
-            setActionLoading(true);
-            try {
-              await customer.cancelPurchaseEnquiry(enquiryId, 'Cancelled by buyer');
-              Alert.alert('Enquiry Withdrawn', 'Your purchase enquiry has been cancelled.');
-              loadEnquiry();
-            } catch (err: any) {
-              Alert.alert('Unable to Withdraw', err.message || 'This enquiry could not be cancelled.');
-            } finally {
-              setActionLoading(false);
-            }
-          },
-        },
-      ]
-    );
+    const ok = await confirmAction({
+      title: 'Withdraw Purchase Enquiry?',
+      message: 'Are you sure you want to withdraw this purchase enquiry?',
+      confirmText: 'Yes, Withdraw',
+      cancelText: 'Keep Enquiry',
+      tone: 'danger',
+      icon: 'warning',
+    });
+    if (!ok) return;
+    setActionLoading(true);
+    try {
+      await customer.cancelPurchaseEnquiry(enquiryId, 'Cancelled by buyer');
+      Alert.alert('Enquiry Withdrawn', 'Your purchase enquiry has been cancelled.');
+      loadEnquiry();
+    } catch (err: any) {
+      Alert.alert('Unable to Withdraw', err.message || 'This enquiry could not be cancelled.');
+    } finally {
+      setActionLoading(false);
+    }
   }
 
   if (loading) {

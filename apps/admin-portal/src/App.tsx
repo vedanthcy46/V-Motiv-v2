@@ -51,6 +51,7 @@ import type {
   PolicyVersion,
   PrivacyRequest,
   PrivacyRequestPage,
+  PrivacyDeletionImpact,
   Role,
   ServiceArea,
   SupportCase,
@@ -2775,8 +2776,10 @@ function SupportPage({ user, actor }: { user: User; actor: AdminActor }) {
               Request Status
               <select value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}>
                 <option value="">All statuses</option>
+                <option value="REQUESTED">Requested</option>
                 <option value="PENDING">Pending</option>
                 <option value="PROCESSING">Processing</option>
+                <option value="APPROVED">Approved & Executed</option>
                 <option value="COMPLETED">Completed</option>
                 <option value="REJECTED">Rejected</option>
               </select>
@@ -2816,7 +2819,7 @@ function SupportPage({ user, actor }: { user: User; actor: AdminActor }) {
                             <strong>{pr.user.displayName || pr.user.email}</strong>
                             <small>{pr.user.email} {pr.user.phone ? `· ${pr.user.phone}` : ''}</small>
                           </td>
-                          <td>{pr.details || <small>Standard privacy request</small>}</td>
+                          <td>{formatPrivacyDetails(pr.details)}</td>
                           <td>{pr.resolution || <small>Awaiting resolution</small>}</td>
                           <td><StatusBadge value={pr.status} /></td>
                           <td><time>{new Date(pr.createdAt).toLocaleDateString()}</time></td>
@@ -2850,19 +2853,62 @@ function SupportPage({ user, actor }: { user: User; actor: AdminActor }) {
   );
 }
 
+function formatPrivacyDetails(details: unknown): string {
+  if (!details) return 'Standard privacy request';
+  if (typeof details === 'string') return details;
+  if (typeof details === 'object' && !Array.isArray(details)) {
+    const obj = details as Record<string, unknown>;
+    if (obj.deletionSummary && typeof obj.deletionSummary === 'object') {
+      const ds = obj.deletionSummary as { executedAt?: string; deletedCounts?: Record<string, number> };
+      const sum = ds.deletedCounts
+        ? Object.entries(ds.deletedCounts).filter(([, v]) => v > 0).map(([k, v]) => `${humanize(k)}: ${v}`).join(', ')
+        : '';
+      return `Executed${ds.executedAt ? ` (${new Date(ds.executedAt).toLocaleDateString()})` : ''}${sum ? ` · ${sum}` : ''}`;
+    }
+    if (typeof obj.reason === 'string' && obj.reason.trim()) return obj.reason;
+    if (Array.isArray(obj.willDelete) && obj.willDelete.length) {
+      return `Deletion scope: ${(obj.willDelete as string[]).slice(0, 3).join(', ')}${obj.willDelete.length > 3 ? '…' : ''}`;
+    }
+  }
+  return 'Standard privacy request';
+}
+
 function PrivacyRequestDialog({ user, request, onClose, onDone }: { user: User; request: PrivacyRequest; onClose: () => void; onDone: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const isDeletion = request.requestType === 'ACCOUNT_DELETION';
   const [status, setStatus] = useState(request.status);
   const [resolution, setResolution] = useState(request.resolution || '');
+  const [impact, setImpact] = useState<PrivacyDeletionImpact | null>(null);
+  const [impactError, setImpactError] = useState('');
+  const [confirmExecute, setConfirmExecute] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { ref.current?.showModal(); }, []);
 
+  useEffect(() => {
+    let active = true;
+    adminApi
+      .privacyRequestImpact(user, request.id)
+      .then((res) => { if (active) setImpact(res); })
+      .catch((err) => { if (active) setImpactError(errorMessage(err)); });
+    return () => { active = false; };
+  }, [user, request.id]);
+
+  const willExecuteDeletion = isDeletion && (status === 'APPROVED' || status === 'COMPLETED') && request.status !== 'COMPLETED';
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if ((status === 'COMPLETED' || status === 'REJECTED') && !resolution.trim()) {
-      setError('Record a resolution note before completing or rejecting this privacy request.');
+    if ((status === 'APPROVED' || status === 'COMPLETED' || status === 'REJECTED') && !resolution.trim()) {
+      setError('Record a resolution note before approving, completing, or rejecting this privacy request.');
+      return;
+    }
+    if (willExecuteDeletion && impact && !impact.canApproveDeletion) {
+      setError('Resolve all active blockers before approving permanent account deletion.');
+      return;
+    }
+    if (willExecuteDeletion && !confirmExecute) {
+      setError('Confirm that you have reviewed the records to be deleted/anonymized before executing.');
       return;
     }
     setBusy(true);
@@ -2899,39 +2945,105 @@ function PrivacyRequestDialog({ user, request, onClose, onDone }: { user: User; 
             </div>
             <StatusBadge value={request.status} />
           </div>
-          {request.details && (
-            <p className="support-case-body">{request.details}</p>
-          )}
+          {request.details ? (
+            <p className="support-case-body">{formatPrivacyDetails(request.details)}</p>
+          ) : null}
           <time className="support-case-time">Submitted {new Date(request.createdAt).toLocaleString()}</time>
         </div>
+
+        {isDeletion && (
+          <div className="support-case-card" style={{ borderColor: '#F7B503', background: '#FFFDF5' }}>
+            <strong>Deletion & Retention Scope</strong>
+            {impactError ? (
+              <p className="support-case-body" style={{ color: '#B91C1C' }}>Unable to load live record counts: {impactError}</p>
+            ) : !impact ? (
+              <p className="support-case-body">Calculating customer data impact…</p>
+            ) : (
+              <>
+                {impact.blockers.length > 0 && (
+                  <div className="alert error" style={{ marginTop: '0.5rem', marginBottom: '0.5rem' }}>
+                    <strong>Action Checks / Warnings:</strong>
+                    <ul style={{ margin: '0.35rem 0 0 1.2rem' }}>
+                      {impact.blockers.map((b) => (
+                        <li key={b.code}>{b.message}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gap: '0.75rem', gridTemplateColumns: '1fr 1fr', marginTop: '0.5rem' }}>
+                  <div>
+                    <small style={{ fontWeight: 700, color: '#991B1B' }}>WILL BE DELETED / ANONYMIZED ({impact.accountStatus})</small>
+                    <ul style={{ margin: '0.35rem 0 0 1rem', fontSize: '0.85rem' }}>
+                      <li>Profile PII & sign-in tokens revoked</li>
+                      <li>Addresses: {impact.countsToDelete.addresses}</li>
+                      <li>Wishlist & Searches: {impact.countsToDelete.wishlistItems + impact.countsToDelete.savedSearches}</li>
+                      <li>Push Devices & Notifications: {impact.countsToDelete.pushDevices + impact.countsToDelete.notifications}</li>
+                      <li>Connect QR Links revoked: {impact.countsToDelete.connectQrLinks}</li>
+                      <li>Garage Vehicles cleared: {impact.countsToDelete.garageVehicles}</li>
+                    </ul>
+                  </div>
+                  <div>
+                    <small style={{ fontWeight: 700, color: '#061A38' }}>RETAINED FOR COMPLIANCE</small>
+                    <ul style={{ margin: '0.35rem 0 0 1rem', fontSize: '0.85rem' }}>
+                      <li>Tax Invoices: {impact.countsRetained.invoices}</li>
+                      <li>Service Job Cards: {impact.countsRetained.serviceRequests}</li>
+                      <li>Rental Contracts: {impact.countsRetained.rentalBookings}</li>
+                      <li>Support Cases: {impact.countsRetained.supportCases}</li>
+                      <li>Safety Legal Holds: {impact.countsRetained.legalHoldCases}</li>
+                    </ul>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
         <div className="support-action-box">
           <label>
             Request Status
             <select value={status} onChange={e => setStatus(e.target.value)}>
+              <option value="REQUESTED">Requested</option>
               <option value="PENDING">Pending</option>
               <option value="PROCESSING">Processing</option>
-              <option value="COMPLETED">Completed</option>
+              {isDeletion ? (
+                <option value="APPROVED">Approve & Execute Deletion</option>
+              ) : null}
+              <option value="COMPLETED">{isDeletion ? 'Completed (Execute Deletion)' : 'Completed'}</option>
               <option value="REJECTED">Rejected</option>
             </select>
           </label>
           <label>
-            Resolution Note {(status === 'COMPLETED' || status === 'REJECTED') && <span aria-hidden="true">*</span>}
+            Resolution Note {(status === 'APPROVED' || status === 'COMPLETED' || status === 'REJECTED') && <span aria-hidden="true">*</span>}
             <textarea
               name="resolution"
               value={resolution}
               onChange={e => setResolution(e.target.value)}
               maxLength={1000}
-              required={status === 'COMPLETED' || status === 'REJECTED'}
-              placeholder="Record the actions taken to satisfy or reject this privacy request."
+              required={status === 'APPROVED' || status === 'COMPLETED' || status === 'REJECTED'}
+              placeholder="Record verification steps and why this deletion/privacy request is approved, completed, or rejected."
             />
           </label>
+          {willExecuteDeletion && (
+            <label style={{ flexDirection: 'row', alignItems: 'center', gap: '0.5rem', marginTop: '0.25rem' }}>
+              <input
+                type="checkbox"
+                checked={confirmExecute}
+                onChange={e => setConfirmExecute(e.target.checked)}
+              />
+              <span>Confirm permanent deletion/anonymization of profile, addresses, saved items, push tokens &amp; active Connect QR stickers.</span>
+            </label>
+          )}
         </div>
 
         <footer className="support-dialog-footer">
           <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-          <button className="button primary" disabled={busy}>
-            {busy ? 'Saving…' : 'Save Resolution'}
+          <button
+            className="button primary"
+            disabled={busy || (willExecuteDeletion && Boolean(impact && !impact.canApproveDeletion))}
+            style={willExecuteDeletion ? { background: '#B91C1C', borderColor: '#B91C1C', color: '#FFFFFF' } : undefined}
+          >
+            {busy ? 'Saving…' : willExecuteDeletion ? 'Approve & Delete Data' : 'Save Resolution'}
           </button>
         </footer>
       </form>

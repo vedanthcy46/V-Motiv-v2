@@ -23,6 +23,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { safeBottom } from '../layout/safe-layout';
+import { ConfirmModalPortal } from './ConfirmModal';
 import { KeyboardAvoider } from './KeyboardAvoider';
 import { sheetMaxHeight } from '../layout/insets-math';
 import { radius, space, useAppTheme } from '../theme';
@@ -124,6 +125,7 @@ export const KeyboardAwareSheet = forwardRef<ScrollView, KeyboardAwareSheetProps
           </View>
         </KeyboardAvoider>
       </View>
+      {visible ? <ConfirmModalPortal /> : null}
     </Modal>
   );
 });

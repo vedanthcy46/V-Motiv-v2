@@ -59,6 +59,7 @@ import type { PrismaConnectStore } from './connect-store.js';
 import { createConnectCustomerRouter, createConnectPublicRouter, createConnectWebhookRouter } from './connect-router.js';
 import { ConnectSafetyModerationService } from './connect-safety/moderation-service.js';
 import { createConnectSafetyAdminRouter } from './connect-safety-router.js';
+import { DATA_DELETION_SCOPE } from './privacy-deletion.js';
 import type { PrismaValuationStore } from './valuation-store.js';
 import { createValuationRouter } from './valuation-router.js';
 import { currentCalendarYear } from './calendar.js';
@@ -111,7 +112,10 @@ const purchaseInput = z.object({ listingId: uuid, message: z.string().trim().min
 const supportInput = z.object({ subject: z.string().trim().min(3).max(120), category: z.enum(['ACCOUNT', 'BUYING', 'SELLING', 'INSPECTION', 'PAYMENT_REFUND', 'DELIVERY', 'OWNERSHIP_TRANSFER', 'PRIVACY', 'OTHER']), description: z.string().trim().min(10).max(2000) }).strict();
 const supportReplyInput = z.object({ body: z.string().trim().min(1).max(2000) }).strict();
 const addressInput = z.object({ label: z.string().trim().min(1).max(40), addressLine: z.string().trim().min(10).max(300), city: z.string().trim().min(2).max(100), pincode: z.string().regex(/^\d{6}$/) }).strict();
-const privacyRequestInput = z.object({ requestType: z.enum(['DATA_ACCESS', 'ACCOUNT_DELETION']) }).strict();
+const privacyRequestInput = z.object({
+  requestType: z.enum(['DATA_ACCESS', 'ACCOUNT_DELETION']),
+  reason: z.string().trim().max(500).optional(),
+}).strict();
 const inventoryQuery = z.object({
   search: z.string().trim().max(80).optional(),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
@@ -713,7 +717,12 @@ export function createApp(deps: {
     unifiedApiRouter.get('/me/addresses', auth, async (_req, res) => res.json(await deps.customer!.addresses((res.locals.identity as Identity).uid)));
     unifiedApiRouter.post('/me/addresses', auth, async (req, res) => res.status(201).json(await deps.customer!.createAddress((res.locals.identity as Identity).uid, parsed(addressInput, req.body))));
     unifiedApiRouter.delete('/me/addresses/:id', auth, async (req, res) => { await deps.customer!.deleteAddress((res.locals.identity as Identity).uid, parsed(uuid, req.params.id)); res.status(204).end(); });
-    unifiedApiRouter.post('/me/privacy-requests', auth, async (req, res) => res.status(201).json(await deps.customer!.createPrivacyRequest((res.locals.identity as Identity).uid, parsed(privacyRequestInput, req.body).requestType)));
+    unifiedApiRouter.get('/me/privacy-requests/deletion-scope', (_req, res) => res.json(DATA_DELETION_SCOPE));
+    unifiedApiRouter.get('/me/privacy-requests', auth, async (_req, res) => res.json(await deps.customer!.privacyRequests((res.locals.identity as Identity).uid)));
+    unifiedApiRouter.post('/me/privacy-requests', auth, async (req, res) => {
+      const input = parsed(privacyRequestInput, req.body);
+      res.status(201).json(await deps.customer!.createPrivacyRequest((res.locals.identity as Identity).uid, input.requestType, input.reason));
+    });
   }
 
   // General Media Upload Route (Cloudinary backed)

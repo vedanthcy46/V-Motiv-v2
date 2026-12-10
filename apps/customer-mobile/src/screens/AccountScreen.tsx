@@ -33,6 +33,7 @@ import {
 } from 'lucide-react-native';
 import { BrandLogo } from '../components/BrandLogo';
 import { AppIntroScreen } from '../components/AppIntroScreen';
+import { confirmAction } from '../components/ConfirmModal';
 import { canRateApp, openRatePage, shareApp } from '../services/app-feedback';
 import { openAppLink } from '../services/notifications';
 import { NotificationsModal } from '../components/NotificationsModal';
@@ -159,46 +160,38 @@ export function AccountScreen() {
     [navigation]
   );
 
-  const handleSignOut = () => {
-    Alert.alert(
-      'Sign Out of V MOTIV',
-      'Are you sure you want to sign out? Your saved searches, car shortlist and request updates will be accessible when you sign in again.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Sign Out',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await signOut();
-            } catch (err: any) {
-              Alert.alert('Sign Out Failed', err.message || 'Could not complete sign out.');
-            }
-          },
-        },
-      ]
-    );
+  const handleSignOut = async () => {
+    const ok = await confirmAction({
+      title: 'Sign Out of V MOTIV?',
+      message: 'Your saved searches, car shortlist and request updates will be waiting when you sign in again.',
+      confirmText: 'Sign Out',
+      cancelText: 'Stay Signed In',
+      tone: 'danger',
+      icon: 'logout',
+    });
+    if (!ok) return;
+    try {
+      await signOut();
+    } catch (err: any) {
+      Alert.alert('Sign Out Failed', err.message || 'Could not complete sign out.');
+    }
   };
 
-  const handleClearData = () => {
-    Alert.alert(
-      'Clear Local Cache & Session',
-      'This will clear local car drafts, offline search cache and session tokens. Do you want to proceed?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear Data',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await clearSessionData();
-            } catch (err: any) {
-              Alert.alert('Clear Failed', err.message || 'Could not reset session data.');
-            }
-          },
-        },
-      ]
-    );
+  const handleClearData = async () => {
+    const ok = await confirmAction({
+      title: 'Clear Local Cache & Session?',
+      message: 'This will clear local car drafts, offline search cache and session tokens. Do you want to proceed?',
+      confirmText: 'Clear Data',
+      cancelText: 'Cancel',
+      tone: 'danger',
+      icon: 'trash',
+    });
+    if (!ok) return;
+    try {
+      await clearSessionData();
+    } catch (err: any) {
+      Alert.alert('Clear Failed', err.message || 'Could not reset session data.');
+    }
   };
 
   // Not signed-in view

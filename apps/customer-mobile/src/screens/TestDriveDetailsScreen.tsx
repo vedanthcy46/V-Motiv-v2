@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { confirmAction } from '../components/ConfirmModal';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   AlertCircle,
@@ -81,30 +82,26 @@ export function TestDriveDetailsScreen({ route, navigation }: Props) {
     });
   }
 
-  function handleCancelDrive() {
-    Alert.alert(
-      'Cancel Test Drive',
-      'Are you sure you want to cancel your upcoming test drive reservation?',
-      [
-        { text: 'Keep Reservation', style: 'cancel' },
-        {
-          text: 'Yes, Cancel',
-          style: 'destructive',
-          onPress: async () => {
-            setActionLoading(true);
-            try {
-              await customer.cancelTestDrive(driveId, 'Cancelled by customer');
-              Alert.alert('Drive Cancelled', 'Your test drive booking has been cancelled.');
-              loadDrive();
-            } catch (err: any) {
-              Alert.alert('Unable to Cancel', err.message || 'Test drive could not be cancelled.');
-            } finally {
-              setActionLoading(false);
-            }
-          },
-        },
-      ]
-    );
+  async function handleCancelDrive() {
+    const ok = await confirmAction({
+      title: 'Cancel Test Drive?',
+      message: 'Are you sure you want to cancel your upcoming test drive reservation?',
+      confirmText: 'Yes, Cancel',
+      cancelText: 'Keep Reservation',
+      tone: 'danger',
+      icon: 'warning',
+    });
+    if (!ok) return;
+    setActionLoading(true);
+    try {
+      await customer.cancelTestDrive(driveId, 'Cancelled by customer');
+      Alert.alert('Drive Cancelled', 'Your test drive booking has been cancelled.');
+      loadDrive();
+    } catch (err: any) {
+      Alert.alert('Unable to Cancel', err.message || 'Test drive could not be cancelled.');
+    } finally {
+      setActionLoading(false);
+    }
   }
 
   if (loading) {

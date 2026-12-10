@@ -18,6 +18,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStack } from '../navigation/types';
 import { useAppTheme } from '../theme';
 import { SandboxPaymentBanner } from '../components/SandboxPaymentBanner';
+import { confirmAction } from '../components/ConfirmModal';
 import {
   ArrowLeft,
   Clock,
@@ -299,6 +300,16 @@ export function RentalCheckoutScreen({ route, navigation }: Props) {
       Alert.alert('Hold Missing', 'Checkout reservation hold identifier is missing. Please start a new reservation search.');
       return;
     }
+
+    const ok = await confirmAction({
+      title: 'Confirm Rental Checkout?',
+      message: 'Verify your driving licence details and terms acceptance to lock this vehicle reservation and proceed to payment.',
+      confirmText: 'Proceed to Pay',
+      cancelText: 'Review Details',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!ok) return;
 
     setSubmitting(true);
     try {

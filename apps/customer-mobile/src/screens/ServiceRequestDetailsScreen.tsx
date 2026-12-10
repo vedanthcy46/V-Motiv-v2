@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { payWithCashfree } from '../services/cashfree';
+import { confirmAction } from '../components/ConfirmModal';
 import {
   ActivityIndicator,
   Alert,
@@ -135,6 +136,18 @@ export function ServiceRequestDetailsScreen() {
       (request?.status === 'ESTIMATE_REJECTED' ? request.estimates.find(e => e.status === 'DECLINED') : undefined);
     if (!activeEstimate || request?.status === 'CANCELLED') return;
 
+    const ok = await confirmAction({
+      title: decision === 'APPROVE' ? 'Approve Service Estimate?' : 'Decline Service Estimate?',
+      message: decision === 'APPROVE'
+        ? 'Confirm approval to proceed with the quoted service work and charges?'
+        : 'Notify the service advisor that you are declining this estimate?',
+      confirmText: decision === 'APPROVE' ? 'Approve Estimate' : 'Decline Estimate',
+      cancelText: 'Review Again',
+      tone: decision === 'APPROVE' ? 'primary' : 'danger',
+      icon: decision === 'APPROVE' ? 'check' : 'warning',
+    });
+    if (!ok) return;
+
     setRespondingToEstimate(true);
     try {
       await respondToServiceEstimate(
@@ -167,6 +180,15 @@ export function ServiceRequestDetailsScreen() {
       Alert.alert('Reason Required', 'Please provide a reason for cancellation.');
       return;
     }
+    const ok = await confirmAction({
+      title: 'Cancel Service Booking?',
+      message: 'Are you sure you want to cancel this service booking? This action cannot be undone.',
+      confirmText: 'Cancel Booking',
+      cancelText: 'Keep Booking',
+      tone: 'danger',
+      icon: 'warning',
+    });
+    if (!ok) return;
     setCancelling(true);
     try {
       await cancelServiceRequest(requestId, cancelReason.trim());

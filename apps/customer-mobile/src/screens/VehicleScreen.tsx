@@ -38,6 +38,7 @@ import { customer } from '../services/customer';
 import { useAuth } from '../auth/AuthProvider';
 import { color, radius, space, useAppTheme, type ThemeColors } from '../theme';
 import { PriceBlock } from '../components/PriceBlock';
+import { confirmAction } from '../components/ConfirmModal';
 import type { RootStack } from '../navigation/types';
 import type { VehicleSummary } from '../types';
 import { safeBottom } from '../layout/safe-layout';
@@ -88,6 +89,17 @@ export function VehicleScreen({ route, navigation }: Props) {
       return;
     }
     const currentlyWished = item.isWishlisted;
+    if (currentlyWished) {
+      const ok = await confirmAction({
+        title: 'Remove from Shortlist?',
+        message: `Remove ${item.title} from your saved shortlist?`,
+        confirmText: 'Remove',
+        cancelText: 'Keep',
+        tone: 'warning',
+        icon: 'trash',
+      });
+      if (!ok) return;
+    }
     setItem({ ...item, isWishlisted: !currentlyWished });
     setWishlistBusy(true);
     try {
@@ -476,17 +488,22 @@ export function VehicleScreen({ route, navigation }: Props) {
           onPress={() => {
             if (state !== 'signed-in') { navigation.navigate('Tabs', { screen: 'Account' }); return; }
             if (hasEnquiry && enquiryId) {
-              Alert.alert('Withdraw Enquiry', 'Remove your purchase enquiry for this vehicle?', [
-                { text: 'Keep', style: 'cancel' },
-                { text: 'Withdraw', style: 'destructive', onPress: async () => {
-                  setWithdrawingEnquiry(true);
-                  try {
-                    // No cancel API for enquiries — mark locally withdrawn by navigating away
-                    setHasEnquiry(false);
-                    setEnquiryId(null);
-                  } finally { setWithdrawingEnquiry(false); }
-                }},
-              ]);
+              void confirmAction({
+                title: 'Withdraw Enquiry?',
+                message: 'Remove your purchase enquiry for this vehicle?',
+                confirmText: 'Withdraw',
+                cancelText: 'Keep',
+                tone: 'danger',
+                icon: 'warning',
+              }).then((ok) => {
+                if (!ok) return;
+                setWithdrawingEnquiry(true);
+                try {
+                  // No cancel API for enquiries — mark locally withdrawn by navigating away
+                  setHasEnquiry(false);
+                  setEnquiryId(null);
+                } finally { setWithdrawingEnquiry(false); }
+              });
             } else {
               navigation.navigate('PurchaseEnquiry', { listingId: item!.id, title: item!.title });
             }
@@ -517,18 +534,23 @@ export function VehicleScreen({ route, navigation }: Props) {
             }
             if (state !== 'signed-in') { navigation.navigate('Tabs', { screen: 'Account' }); return; }
             if (hasTestDrive && driveId) {
-              Alert.alert('Cancel Test Drive', 'Cancel your test drive request for this vehicle?', [
-                { text: 'Keep', style: 'cancel' },
-                { text: 'Cancel Request', style: 'destructive', onPress: async () => {
-                  setWithdrawingDrive(true);
-                  try {
-                    await customer.cancelTestDrive(driveId, 'Cancelled by customer');
-                    setHasTestDrive(false);
-                    setDriveId(null);
-                  } catch { Alert.alert('Error', 'Could not cancel the test drive. Try again.'); }
-                  finally { setWithdrawingDrive(false); }
-                }},
-              ]);
+              void confirmAction({
+                title: 'Cancel Test Drive?',
+                message: 'Cancel your test drive request for this vehicle?',
+                confirmText: 'Cancel Request',
+                cancelText: 'Keep',
+                tone: 'danger',
+                icon: 'warning',
+              }).then(async (ok) => {
+                if (!ok) return;
+                setWithdrawingDrive(true);
+                try {
+                  await customer.cancelTestDrive(driveId, 'Cancelled by customer');
+                  setHasTestDrive(false);
+                  setDriveId(null);
+                } catch { Alert.alert('Error', 'Could not cancel the test drive. Try again.'); }
+                finally { setWithdrawingDrive(false); }
+              });
             } else {
               navigation.navigate('TestDrive', { listingId: item!.id, title: item!.title });
             }

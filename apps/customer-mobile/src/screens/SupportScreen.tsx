@@ -30,6 +30,7 @@ import { friendlyError } from '../format';
 import { safeBottom } from '../layout/safe-layout';
 import { KeyboardAvoider } from '../components/KeyboardAvoider';
 import { KeyboardScrollView } from '../components/KeyboardScrollView';
+import { confirmAction } from '../components/ConfirmModal';
 
 const CATEGORIES = [
   { key: 'BUYING', label: 'Buying Enquiry' },
@@ -92,6 +93,16 @@ export function SupportScreen() {
       setError('Please describe your question or issue in detail (at least 10 characters).');
       return;
     }
+
+    const ok = await confirmAction({
+      title: 'Create Support Ticket?',
+      message: `Submit support ticket "${subject.trim()}" to the V MOTIV support team?`,
+      confirmText: 'Submit Ticket',
+      cancelText: 'Edit',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!ok) return;
 
     setBusy(true);
     setError('');

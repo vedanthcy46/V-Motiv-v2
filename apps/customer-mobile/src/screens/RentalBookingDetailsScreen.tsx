@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStack } from '../navigation/types';
 import { useAppTheme } from '../theme';
+import { confirmAction, ConfirmModalPortal } from '../components/ConfirmModal';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { customer } from '../services/customer';
 import {
@@ -155,38 +156,34 @@ export function RentalBookingDetailsScreen({ route, navigation }: Props) {
     void loadDetails();
   }, [loadDetails]);
 
-  const handleCancel = () => {
+  const handleCancel = async () => {
     if (!booking || booking.status === 'TRIP_ACTIVE' || booking.status === 'VEHICLE_COLLECTED' || booking.trip?.pickupTime) {
       Alert.alert('Cannot Cancel', 'This booking cannot be cancelled once the vehicle pickup has been dispatched.');
       return;
     }
-    Alert.alert(
-      'Cancel Reservation',
-      'Are you sure you want to cancel this booking? Refund will be calculated server-side according to the cancellation policy.',
-      [
-        { text: 'Keep Reservation', style: 'cancel' },
-        {
-          text: 'Cancel Booking',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              setCancelling(true);
-              const res = await cancelRentalBooking(bookingId, 'Customer requested cancellation via mobile app');
-              const refundRupees = Math.round(Number(res.calculatedRefundPaise) / 100);
-              Alert.alert(
-                'Booking Cancelled',
-                `Your booking has been cancelled. An approved refund of ₹${refundRupees.toLocaleString('en-IN')} has been queued for bank transfer.`
-              );
-              loadDetails();
-            } catch (err: any) {
-              Alert.alert('Cancellation Error', err?.message || 'Could not cancel booking.');
-            } finally {
-              setCancelling(false);
-            }
-          },
-        },
-      ]
-    );
+    const ok = await confirmAction({
+      title: 'Cancel Reservation?',
+      message: 'Are you sure you want to cancel this booking? Refund will be calculated server-side according to the cancellation policy.',
+      confirmText: 'Cancel Booking',
+      cancelText: 'Keep Reservation',
+      tone: 'danger',
+      icon: 'warning',
+    });
+    if (!ok) return;
+    try {
+      setCancelling(true);
+      const res = await cancelRentalBooking(bookingId, 'Customer requested cancellation via mobile app');
+      const refundRupees = Math.round(Number(res.calculatedRefundPaise) / 100);
+      Alert.alert(
+        'Booking Cancelled',
+        `Your booking has been cancelled. An approved refund of ₹${refundRupees.toLocaleString('en-IN')} has been queued for bank transfer.`
+      );
+      loadDetails();
+    } catch (err: any) {
+      Alert.alert('Cancellation Error', err?.message || 'Could not cancel booking.');
+    } finally {
+      setCancelling(false);
+    }
   };
 
   const handleExtension = async () => {
@@ -196,6 +193,15 @@ export function RentalBookingDetailsScreen({ route, navigation }: Props) {
       Alert.alert('Invalid Duration', 'Please enter a valid number of hours.');
       return;
     }
+    const ok = await confirmAction({
+      title: 'Request Trip Extension?',
+      message: `Submit an extension request for ${extraHrs} additional hour${extraHrs === 1 ? '' : 's'} on this rental?`,
+      confirmText: 'Submit Request',
+      cancelText: 'Cancel',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!ok) return;
 
     try {
       setRequestingExtension(true);
@@ -1342,6 +1348,7 @@ export function RentalBookingDetailsScreen({ route, navigation }: Props) {
             </KeyboardScrollView>
           </View>
         </KeyboardAvoider>
+        {extensionModalVisible ? <ConfirmModalPortal /> : null}
       </Modal>
 
       {/* Pay Remaining Balance Modal Sheet */}

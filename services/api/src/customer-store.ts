@@ -10,6 +10,7 @@ import { profileSelect } from './identity-store.js';
 import { isInvalidRegNumberOrUuid } from './inspection-store.js';
 import { priceDrop } from './price-drop.js';
 import { INSPECTION_POINT, INSPECTION_POINTS } from './inspection-claim.js';
+import { DATA_DELETION_SCOPE } from './privacy-deletion.js';
 
 type ProfileInput = { displayName?: string; phone?: string; marketingConsent?: boolean; preferredCity?: string; termsVersion?: string };
 type SellInput = {
@@ -101,7 +102,8 @@ export interface CustomerStore {
   addresses(uid: string): Promise<unknown>;
   createAddress(uid: string, input: AddressInput): Promise<unknown>;
   deleteAddress(uid: string, id: string): Promise<void>;
-  createPrivacyRequest(uid: string, requestType: 'DATA_ACCESS' | 'ACCOUNT_DELETION'): Promise<unknown>;
+  privacyRequests(uid: string): Promise<unknown[]>;
+  createPrivacyRequest(uid: string, requestType: 'DATA_ACCESS' | 'ACCOUNT_DELETION', reason?: string): Promise<unknown>;
 }
 
 const listingInclude = {
@@ -992,12 +994,67 @@ export class PrismaCustomerStore implements CustomerStore {
     const user = await this.user(uid);
     await this.db.$executeRaw(Prisma.sql`DELETE FROM "CustomerAddress" WHERE "id" = ${id}::uuid AND "userId" = ${user.id}::uuid`);
   }
-  async createPrivacyRequest(uid: string, requestType: 'DATA_ACCESS' | 'ACCOUNT_DELETION') {
+  async privacyRequests(uid: string) {
     const user = await this.user(uid);
-    const [request] = await this.db.$queryRaw<Array<{ id: string; requestType: string; status: string; createdAt: Date }>>(Prisma.sql`INSERT INTO "PrivacyRequest" ("userId", "requestType", "updatedAt") VALUES (${user.id}::uuid, ${requestType}, NOW()) RETURNING "id", "requestType", "status", "createdAt"`);
-    if (!request) throw new HttpError(500, 'PRIVACY_REQUEST_FAILED');
-    await this.db.auditEvent.create({ data: { actorId: user.id, action: `PRIVACY_${requestType}_REQUESTED`, entityId: request.id } });
-    return request;
+    return this.db.privacyRequest.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+      select: {
+        id: true,
+        requestType: true,
+        status: true,
+        details: true,
+        resolution: true,
+        resolvedAt: true,
+        createdAt: true,
+      },
+    });
+  }
+  async createPrivacyRequest(uid: string, requestType: 'DATA_ACCESS' | 'ACCOUNT_DELETION', reason?: string) {
+    const user = await this.user(uid);
+    const existingOpen = await this.db.privacyRequest.findFirst({
+      where: {
+        userId: user.id,
+        requestType,
+        status: { in: ['REQUESTED', 'PENDING', 'PROCESSING'] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (existingOpen) {
+      throw new HttpError(
+        409,
+        'PRIVACY_REQUEST_ALREADY_OPEN',
+        `A ${requestType === 'ACCOUNT_DELETION' ? 'data deletion' : 'data access'} request is already open (${existingOpen.status}).`,
+      );
+    }
+    const detailsPayload = {
+      scopeVersion: DATA_DELETION_SCOPE.version,
+      reason: reason?.trim() || null,
+      willDelete: requestType === 'ACCOUNT_DELETION' ? DATA_DELETION_SCOPE.willDelete.map(d => d.label) : [],
+      willRetain: requestType === 'ACCOUNT_DELETION' ? DATA_DELETION_SCOPE.willRetain.map(d => d.label) : [],
+    };
+    const created = await this.db.privacyRequest.create({
+      data: {
+        userId: user.id,
+        requestType,
+        status: 'REQUESTED',
+        details: detailsPayload as Prisma.InputJsonValue,
+      },
+      select: { id: true, requestType: true, status: true, details: true, createdAt: true },
+    });
+    await this.db.auditEvent.create({
+      data: {
+        actorId: user.id,
+        action: `PRIVACY_${requestType}_REQUESTED`,
+        entityId: created.id,
+        details: detailsPayload as Prisma.InputJsonValue,
+      },
+    });
+    return {
+      ...created,
+      ...(requestType === 'ACCOUNT_DELETION' ? { scope: DATA_DELETION_SCOPE } : {}),
+    };
   }
   async savedSearches(uid: string) { const user = await this.user(uid); return this.db.savedSearch.findMany({ where: { userId: user.id }, orderBy: { createdAt: 'desc' } }); }
   async createSavedSearch(uid: string, input: { name: string; query: Record<string, unknown> }) { const user = await this.user(uid); return this.db.savedSearch.create({ data: { userId: user.id, name: input.name, query: input.query as Prisma.InputJsonValue } }); }

@@ -109,13 +109,13 @@ const commsOutboxQuery = pagination.extend({
 });
 
 const privacyQuery = pagination.extend({
-  status: z.enum(['PENDING', 'PROCESSING', 'COMPLETED', 'REJECTED']).optional(),
+  status: z.enum(['REQUESTED', 'PENDING', 'PROCESSING', 'APPROVED', 'COMPLETED', 'REJECTED']).optional(),
 });
 const privacyUpdateInput = z.object({
-  status: z.enum(['PENDING', 'PROCESSING', 'COMPLETED', 'REJECTED']),
+  status: z.enum(['REQUESTED', 'PENDING', 'PROCESSING', 'APPROVED', 'COMPLETED', 'REJECTED']),
   resolution: z.string().trim().max(1000).optional(),
 }).strict().superRefine((value, context) => {
-  if ((value.status === 'COMPLETED' || value.status === 'REJECTED') && !value.resolution) {
+  if ((value.status === 'APPROVED' || value.status === 'COMPLETED' || value.status === 'REJECTED') && !value.resolution) {
     context.addIssue({ code: 'custom', message: 'A terminal privacy decision requires a resolution note.', path: ['resolution'] });
   }
 });
@@ -304,10 +304,22 @@ export function createAdminRouter(deps: {
   router.get('/admin/support/privacy-requests', async (req, res) => {
     res.json(await deps.store.privacyRequests(res.locals.adminActor as AdminActor, parse(privacyQuery, req.query)));
   });
+  router.get('/admin/support/privacy-requests/:id/impact', async (req, res) => {
+    const id = parse(uuid, req.params.id);
+    if (!deps.store.privacyRequestImpact) {
+      throw new HttpError(501, 'NOT_IMPLEMENTED', 'Privacy impact preview is not available on this store.');
+    }
+    res.json(await deps.store.privacyRequestImpact(res.locals.adminActor as AdminActor, id));
+  });
   router.patch('/admin/support/privacy-requests/:id', async (req, res) => {
     const id = parse(uuid, req.params.id);
     const body = parse(privacyUpdateInput, req.body);
-    res.json(await deps.store.updatePrivacyRequest(res.locals.adminActor as AdminActor, id, body.status, body.resolution));
+    const result = await deps.store.updatePrivacyRequest(res.locals.adminActor as AdminActor, id, body.status, body.resolution);
+    const revokedUid = (result as { revokedFirebaseUid?: string } | null)?.revokedFirebaseUid;
+    if (revokedUid) {
+      await deps.revokeTokens(revokedUid).catch((err) => console.warn('[PRIVACY_REVOKE_TOKENS_WARN]', err));
+    }
+    res.json(result);
   });
 
   // Reports & Exports

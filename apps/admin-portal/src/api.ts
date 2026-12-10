@@ -29,6 +29,7 @@ import type {
   PolicyVersion,
   PrivacyRequest,
   PrivacyRequestPage,
+  PrivacyDeletionImpact,
   Role,
   ServiceArea,
   SupportCasePage,
@@ -134,6 +135,8 @@ export const adminApi = {
   // Privacy Requests
   privacyRequests: (user: User, page = 1, status?: string) =>
     call<PrivacyRequestPage>(user, `/admin/support/privacy-requests?${new URLSearchParams({ page: String(page), limit: '25', ...(status ? { status } : {}) })}`),
+  privacyRequestImpact: (user: User, id: string) =>
+    call<PrivacyDeletionImpact>(user, `/admin/support/privacy-requests/${id}/impact`),
   updatePrivacyRequest: (user: User, id: string, status: string, resolution?: string) =>
     call<PrivacyRequest>(user, `/admin/support/privacy-requests/${id}`, { method: 'PATCH', body: JSON.stringify({ status, ...(resolution ? { resolution } : {}) }) }),
 

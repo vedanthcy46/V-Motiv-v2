@@ -8,6 +8,7 @@ import { HttpError } from './errors.js';
 import type { PermissionKey } from './admin-catalog.js';
 import { INVITED_UID_PREFIX } from './invited-employee.js';
 import { UNCLAIMED_UID_PREFIX } from './walk-in-customer.js';
+import { computePrivacyDeletionImpact, executeAccountDataDeletion } from './privacy-deletion.js';
 
 if (!('toJSON' in BigInt.prototype)) {
   Object.defineProperty(BigInt.prototype, 'toJSON', {
@@ -131,6 +132,7 @@ export interface AdminStore {
   communicationsTemplates(actor: AdminActor): Promise<unknown[]>;
   retryEmailOutbox(actor: AdminActor, id: string): Promise<unknown>;
   privacyRequests(actor: AdminActor, query: PrivacyRequestListQuery): Promise<unknown>;
+  privacyRequestImpact?(actor: AdminActor, id: string): Promise<unknown>;
   updatePrivacyRequest(actor: AdminActor, id: string, status: string, resolution?: string): Promise<unknown>;
   exportJobs(actor: AdminActor, page: number, limit: number): Promise<unknown>;
   createExportJob(actor: AdminActor, input: CreateExportJobInput): Promise<{ id: string; status: string; sensitive: boolean; resourceType: string; rowCount?: number | null; expiresAt?: Date | null; [key: string]: unknown }>;
@@ -1647,17 +1649,50 @@ export class PrismaAdminStore implements AdminStore {
     return { page: query.page, limit: query.limit, total, items };
   }
 
+  async privacyRequestImpact(actor: AdminActor, id: string) {
+    requirePermission(actor, 'privacy.request.manage');
+    const impact = await computePrivacyDeletionImpact(this.db, id);
+    if (
+      !actor.roles.includes('SUPER_ADMIN') &&
+      (!impact.userPreferredCity || !actor.branches.some(branch => branch.city === impact.userPreferredCity))
+    ) {
+      throw new HttpError(403, 'BRANCH_SCOPE_DENIED');
+    }
+    return impact;
+  }
+
   async updatePrivacyRequest(actor: AdminActor, id: string, status: string, resolution?: string) {
     requirePermission(actor, 'privacy.request.manage');
     const request = await this.db.privacyRequest.findUnique({
       where: { id },
-      include: { user: { select: { preferredCity: true } } },
+      include: { user: { select: { preferredCity: true, firebaseUid: true } } },
     });
     if (!request) throw new HttpError(404, 'PRIVACY_REQUEST_NOT_FOUND');
     if (!actor.roles.includes('SUPER_ADMIN') && (!request.user.preferredCity || !actor.branches.some(branch => branch.city === request.user.preferredCity))) {
       throw new HttpError(403, 'BRANCH_SCOPE_DENIED');
     }
-    const resolved = status === 'COMPLETED' || status === 'REJECTED';
+
+    if (request.requestType === 'ACCOUNT_DELETION' && (status === 'APPROVED' || status === 'COMPLETED')) {
+      if (!resolution?.trim()) {
+        throw new HttpError(400, 'INVALID_INPUT', 'A resolution note is required to approve and execute account data deletion.');
+      }
+      if (request.status === 'COMPLETED') {
+        throw new HttpError(409, 'PRIVACY_DELETION_ALREADY_COMPLETED', 'This account deletion request has already been executed.');
+      }
+      const executed = await executeAccountDataDeletion(this.db, {
+        requestId: id,
+        actorUserId: actor.userId,
+        resolution: resolution.trim(),
+        targetStatus: status as 'APPROVED' | 'COMPLETED',
+      });
+      return {
+        ...executed.updatedRequest,
+        deletionSummary: executed.summary,
+        revokedFirebaseUid: request.user.firebaseUid,
+      };
+    }
+
+    const resolved = status === 'COMPLETED' || status === 'REJECTED' || status === 'APPROVED';
     const updated = await this.db.privacyRequest.update({
       where: { id },
       data: {

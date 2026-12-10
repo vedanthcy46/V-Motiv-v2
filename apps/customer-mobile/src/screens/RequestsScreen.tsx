@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { confirmAction } from '../components/ConfirmModal';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import {
   Bell,
@@ -163,25 +164,21 @@ export function RequestsScreen() {
   );
 
   async function handleCancelTestDrive(id: string) {
-    Alert.alert(
-      'Cancel Test Drive',
-      'Are you sure you want to cancel this test drive request?',
-      [
-        { text: 'Keep Reservation', style: 'cancel' },
-        {
-          text: 'Yes, Cancel',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await customer.cancelTestDrive(id, 'Cancelled by customer');
-              loadData();
-            } catch (err: any) {
-              Alert.alert('Error', err.message || 'Failed to cancel test drive');
-            }
-          },
-        },
-      ]
-    );
+    const ok = await confirmAction({
+      title: 'Cancel Test Drive?',
+      message: 'Are you sure you want to cancel this test drive request?',
+      confirmText: 'Yes, Cancel',
+      cancelText: 'Keep Reservation',
+      tone: 'danger',
+      icon: 'warning',
+    });
+    if (!ok) return;
+    try {
+      await customer.cancelTestDrive(id, 'Cancelled by customer');
+      loadData();
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Failed to cancel test drive');
+    }
   }
 
   if (state !== 'signed-in') {

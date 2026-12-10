@@ -73,24 +73,50 @@ function stickerPublicUrl(token: string) {
   return `${origin}/connect/${encodeURIComponent(token)}`;
 }
 
-type StickerAsset = { secureUrl: string; publicId: string };
+type StickerAsset = {
+  /** Printable two-panel card PNG (QR on left + instructions/steps/app details on right) for download/share. */
+  secureUrl: string;
+  publicId: string;
+  /** Square branded QR-only PNG (with V MOTIV App Logo in the middle) for clean in-app preview. */
+  qrOnlyUrl?: string;
+  qrOnlyPublicId?: string;
+};
 
-/** Creates the printable PNG in memory and persists it in Cloudinary only. */
+/** Creates both the printable instruction card PNG and in-app QR-only PNG in memory and persists them in Cloudinary. */
 export async function uploadConnectStickerAsset(publicUrl: string): Promise<StickerAsset> {
   if (!isCloudinaryConfigured()) {
     throw new HttpError(503, 'CONNECT_STICKER_STORAGE_UNAVAILABLE');
   }
   try {
-    const png = generateBrandedConnectQrPng(publicUrl, { size: 1024 });
-    const uploaded = await uploadToCloudinary({
-      buffer: png,
-      folder: 'vmotiv/connect-stickers',
-      filename: `connect-${crypto.randomUUID()}`,
-      mimeType: 'image/png',
-      resourceType: 'image',
-      tags: ['vmotiv-connect', 'qr-sticker'],
-    });
-    return { secureUrl: uploaded.secureUrl, publicId: uploaded.publicId };
+    const assetId = crypto.randomUUID();
+    const cardPng = generateBrandedConnectQrPng(publicUrl, { layout: 'card' });
+    const qrOnlyPng = generateBrandedConnectQrPng(publicUrl, { layout: 'qr-only', size: 1024 });
+
+    const [uploadedCard, uploadedQr] = await Promise.all([
+      uploadToCloudinary({
+        buffer: cardPng,
+        folder: 'vmotiv/connect-stickers',
+        filename: `connect-card-${assetId}`,
+        mimeType: 'image/png',
+        resourceType: 'image',
+        tags: ['vmotiv-connect', 'qr-sticker-card'],
+      }),
+      uploadToCloudinary({
+        buffer: qrOnlyPng,
+        folder: 'vmotiv/connect-stickers',
+        filename: `connect-qr-${assetId}`,
+        mimeType: 'image/png',
+        resourceType: 'image',
+        tags: ['vmotiv-connect', 'qr-sticker'],
+      }),
+    ]);
+
+    return {
+      secureUrl: uploadedCard.secureUrl,
+      publicId: uploadedCard.publicId,
+      qrOnlyUrl: uploadedQr.secureUrl,
+      qrOnlyPublicId: uploadedQr.publicId,
+    };
   } catch (error) {
     if (error instanceof HttpError) throw error;
     console.error('[CONNECT_STICKER_CLOUDINARY_UPLOAD_FAILED]', error);
@@ -177,6 +203,11 @@ export class PrismaConnectStore {
           stickerImageUrl: typeof (activeLink.metadata as Record<string, unknown> | null)?.stickerImageUrl === 'string'
             ? (activeLink.metadata as Record<string, unknown>).stickerImageUrl
             : null,
+          qrImageUrl: typeof (activeLink.metadata as Record<string, unknown> | null)?.qrImageUrl === 'string'
+            ? (activeLink.metadata as Record<string, unknown>).qrImageUrl
+            : typeof (activeLink.metadata as Record<string, unknown> | null)?.stickerImageUrl === 'string'
+              ? (activeLink.metadata as Record<string, unknown>).stickerImageUrl
+              : null,
           ...readContactPreferences(activeLink.metadata),
         }
         : null,
@@ -325,6 +356,8 @@ export class PrismaConnectStore {
             storage: 'CLOUDINARY',
             stickerImageUrl: stickerAsset.secureUrl,
             stickerImagePublicId: stickerAsset.publicId,
+            qrImageUrl: stickerAsset.qrOnlyUrl ?? stickerAsset.secureUrl,
+            qrImagePublicId: stickerAsset.qrOnlyPublicId ?? stickerAsset.publicId,
             contactPreferences,
           },
         },
@@ -358,6 +391,7 @@ export class PrismaConnectStore {
       // Never persist this URL or expose it from status/list APIs.
       stickerUrl: publicUrl,
       stickerImageUrl: stickerAsset.secureUrl,
+      qrImageUrl: stickerAsset.qrOnlyUrl ?? stickerAsset.secureUrl,
       message: 'Your V MOTIV Connect QR sticker is ready. Save or print it now; reissuing will invalidate this sticker.',
     };
   }

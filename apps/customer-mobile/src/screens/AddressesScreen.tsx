@@ -31,6 +31,7 @@ import { friendlyError } from '../format';
 import { safeBottom } from '../layout/safe-layout';
 import { KeyboardAvoider } from '../components/KeyboardAvoider';
 import { KeyboardScrollView } from '../components/KeyboardScrollView';
+import { confirmAction } from '../components/ConfirmModal';
 
 const PRESET_LABELS = ['Home', 'Office', 'Other'] as const;
 
@@ -111,26 +112,22 @@ export function AddressesScreen() {
     }
   };
 
-  const remove = (id: string, labelText: string) => {
-    Alert.alert(
-      'Remove Address',
-      `Are you sure you want to remove "${labelText}"? This does not alter existing test-drive or inspection bookings.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await customer.removeAddress(id);
-              load();
-            } catch (e) {
-              setError(friendlyError(e));
-            }
-          },
-        },
-      ]
-    );
+  const remove = async (id: string, labelText: string) => {
+    const ok = await confirmAction({
+      title: 'Remove Address?',
+      message: `Are you sure you want to remove "${labelText}"? This does not alter existing test-drive or inspection bookings.`,
+      confirmText: 'Remove',
+      cancelText: 'Keep',
+      tone: 'danger',
+      icon: 'trash',
+    });
+    if (!ok) return;
+    try {
+      await customer.removeAddress(id);
+      load();
+    } catch (e) {
+      setError(friendlyError(e));
+    }
   };
 
   return (

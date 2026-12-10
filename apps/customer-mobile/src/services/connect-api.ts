@@ -36,7 +36,10 @@ export interface GarageConnectInfo {
     qrTokenPreview: string;
     createdAt: string;
     lastSyncedAt?: string | null;
+    /** Printable 2-panel sticker image (QR on left + instructions on right) for download & share. */
     stickerImageUrl?: string | null;
+    /** Square QR-only image with center App Logo for clean in-app preview. */
+    qrImageUrl?: string | null;
     /** Whether a passer-by may start a voice call / a chat through this sticker (both on unless the owner turned them off). */
     callingEnabled?: boolean;
     messagingEnabled?: boolean;
@@ -93,6 +96,7 @@ export async function issueConnectSticker(vehicleId: string): Promise<{
   link: { id: string; status: string; qrTokenPreview: string; createdAt: string };
   stickerUrl: string;
   stickerImageUrl: string;
+  qrImageUrl?: string;
   message: string;
 }> {
   return api(`/api/v2/customer/garage/${vehicleId}/connect/issue`, { method: 'POST' });

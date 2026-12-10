@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { confirmAction } from '../components/ConfirmModal';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import {
   Activity,
@@ -345,6 +346,19 @@ export function ServiceHomeScreen() {
       Alert.alert('Payment options not loaded', 'We could not load the payment options. Check your connection and go back one step, then try again.');
       return;
     }
+
+    const payNowRupeesPreview = selectedPlan?.payNowPaise
+      ? Math.round(Number(selectedPlan.payNowPaise) / 100)
+      : 0;
+    const confirmed = await confirmAction({
+      title: 'Confirm Service Booking?',
+      message: `Book ${selectedCategory.title} for ${selectedVehicle.make} ${selectedVehicle.model} on ${selectedDate} (${selectedSlotTime})${payNowRupeesPreview > 0 ? ` with ₹${payNowRupeesPreview.toLocaleString('en-IN')} due now` : ''}?`,
+      confirmText: payNowRupeesPreview > 0 ? 'Confirm & Proceed' : 'Confirm Booking',
+      cancelText: 'Review',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!confirmed) return;
 
     setSubmitting(true);
     try {

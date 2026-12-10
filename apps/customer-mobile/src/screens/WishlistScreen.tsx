@@ -14,6 +14,7 @@ import { ArrowLeft, Bookmark, CarFront, Clock, Search, Trash2 } from 'lucide-rea
 import { BrandHeader, EmptyState, Loading, PrimaryButton, Screen, useCommonStyles } from '../components/ui';
 import { BrandLogo } from '../components/BrandLogo';
 import { VehicleCard } from '../components/VehicleCard';
+import { confirmAction } from '../components/ConfirmModal';
 import { customer } from '../services/customer';
 import type { RootStack, Tabs } from '../navigation/types';
 import type { SavedSearch, VehicleSummary } from '../types';
@@ -157,7 +158,18 @@ export function WishlistScreen({ navigation }: { navigation: Nav }) {
                     <TouchableOpacity
                       accessibilityRole="button"
                       accessibilityLabel={`Remove saved search ${item.name}`}
-                      onPress={() => void customer.removeSavedSearch(item.id).then(load)}
+                      onPress={() => {
+                        void confirmAction({
+                          title: 'Delete Saved Search?',
+                          message: `Remove "${item.name}" from your saved searches?`,
+                          confirmText: 'Delete',
+                          cancelText: 'Keep',
+                          tone: 'danger',
+                          icon: 'trash',
+                        }).then((ok) => {
+                          if (ok) void customer.removeSavedSearch(item.id).then(load);
+                        });
+                      }}
                       style={[styles.deleteBtn, { backgroundColor: c.errorBackground, borderColor: c.error }]}
                     >
                       <Trash2 size={15} color={c.error} />
@@ -185,7 +197,18 @@ export function WishlistScreen({ navigation }: { navigation: Nav }) {
                       vehicle={item}
                       hasTestDrive={hasDrive}
                       onOpen={() => navigation.navigate('Vehicle', { listingId: item.id })}
-                      onSave={() => void customer.removeWishlist(item.id).then(load)}
+                      onSave={() => {
+                        void confirmAction({
+                          title: 'Remove Shortlisted Car?',
+                          message: `Remove ${item.title} from your saved shortlist?`,
+                          confirmText: 'Remove',
+                          cancelText: 'Keep',
+                          tone: 'warning',
+                          icon: 'trash',
+                        }).then((ok) => {
+                          if (ok) void customer.removeWishlist(item.id).then(load);
+                        });
+                      }}
                       onBook={() => {
                         if (hasDrive) {
                           navigation.navigate('Tabs', { screen: 'Activity' });

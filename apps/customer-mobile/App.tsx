@@ -11,6 +11,7 @@ import { inspectorNeedsMfaEnrollment } from './src/auth/mfa-enrollment';
 import { readEnrolledFactorCount } from './src/auth/mfa-enrollment-service';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { ThemeProvider, useAppTheme } from './src/theme';
+import { ConfirmProvider } from './src/components/ConfirmModal';
 import { BrandRevealScreen } from './src/components/BrandRevealScreen';
 import { AppIntroScreen } from './src/components/AppIntroScreen';
 import { hasSeenAppIntro, markAppIntroSeen } from './src/services/app-intro';
@@ -157,7 +158,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <MainContent onFinishReveal={() => {}} />
+        <ConfirmProvider>
+          <MainContent onFinishReveal={() => {}} />
+        </ConfirmProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

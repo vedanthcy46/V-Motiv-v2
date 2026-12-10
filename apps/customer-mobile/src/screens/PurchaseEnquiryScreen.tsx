@@ -20,6 +20,7 @@ import type { RootStack } from '../navigation/types';
 import { safeBottom } from '../layout/safe-layout';
 import { KeyboardAvoider } from '../components/KeyboardAvoider';
 import { KeyboardScrollView } from '../components/KeyboardScrollView';
+import { confirmAction } from '../components/ConfirmModal';
 
 type Props = NativeStackScreenProps<RootStack, 'PurchaseEnquiry'>;
 
@@ -66,6 +67,16 @@ export function PurchaseEnquiryScreen({ route, navigation }: Props) {
       Alert.alert('Message Required', 'Please provide your question or topic of interest so our team can help you effectively.');
       return;
     }
+
+    const ok = await confirmAction({
+      title: 'Send Purchase Enquiry?',
+      message: `Submit your enquiry about ${title} to a V MOTIV advisor?`,
+      confirmText: 'Send Enquiry',
+      cancelText: 'Review',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!ok) return;
 
     setLoading(true);
     setErrorMessage('');

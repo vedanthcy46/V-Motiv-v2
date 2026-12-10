@@ -216,11 +216,49 @@ export type CommunicationsTemplate = {
   description: string;
 };
 
+export type PrivacyDeletionScopeItem = {
+  key: string;
+  label: string;
+  description: string;
+};
+
+export type PrivacyDeletionImpact = {
+  requestId: string;
+  requestType: string;
+  status: string;
+  userId: string;
+  accountStatus: string;
+  scopeVersion: string;
+  countsToDelete: {
+    addresses: number;
+    wishlistItems: number;
+    savedSearches: number;
+    pushDevices: number;
+    notifications: number;
+    connectQrLinks: number;
+    garageVehicles: number;
+  };
+  countsRetained: {
+    invoices: number;
+    serviceRequests: number;
+    rentalBookings: number;
+    supportCases: number;
+    legalHoldCases: number;
+  };
+  blockers: Array<{ code: string; message: string }>;
+  canApproveDeletion: boolean;
+  policy: {
+    version: string;
+    willDelete: PrivacyDeletionScopeItem[];
+    willRetain: PrivacyDeletionScopeItem[];
+  };
+};
+
 export type PrivacyRequest = {
   id: string;
   requestType: string;
   status: string;
-  details?: string | null;
+  details?: string | Record<string, unknown> | null;
   resolution?: string | null;
   createdAt: string;
   resolvedAt?: string | null;

@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { useKeyboard } from '../components/ui';
+import { confirmAction } from '../components/ConfirmModal';
 import {
   ArrowUpDown,
   Bell,
@@ -948,20 +949,20 @@ export function InspectorScreen() {
   }
 
   // 7. Delete Photo from Slot
-  function deletePhoto(slotId: string, photoId: string) {
-    Alert.alert('Remove Evidence Photo', 'Are you sure you want to remove this photo from this checkpoint?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: () => {
-          setCapturedPhotos(prev => ({
-            ...prev,
-            [slotId]: (prev[slotId] || []).filter(p => p.id !== photoId),
-          }));
-        },
-      },
-    ]);
+  async function deletePhoto(slotId: string, photoId: string) {
+    const ok = await confirmAction({
+      title: 'Remove Evidence Photo?',
+      message: 'Are you sure you want to remove this photo from this checkpoint?',
+      confirmText: 'Remove Photo',
+      cancelText: 'Keep Photo',
+      tone: 'danger',
+      icon: 'trash',
+    });
+    if (!ok) return;
+    setCapturedPhotos(prev => ({
+      ...prev,
+      [slotId]: (prev[slotId] || []).filter(p => p.id !== photoId),
+    }));
   }
 
   // 7b. Pick or Capture Photo specifically for a Defect finding
@@ -1055,27 +1056,33 @@ export function InspectorScreen() {
 
     const missingItems = applicableRequired.filter(it => !currentAnswered[it.key]);
     if (missingItems.length > 0) {
-      Alert.alert(
-        'Unanswered Checkpoints',
-        `There are ${missingItems.length} checklist items that haven't been evaluated yet. Would you like to mark all remaining items as PASS and proceed with submission?`,
-        [
-          { text: 'Review Checklist', style: 'cancel' },
-          {
-            text: 'Pass Remaining & Submit',
-            onPress: () => {
-              const merged = { ...currentAnswered };
-              missingItems.forEach(it => {
-                merged[it.key] = { status: 'PASS' };
-              });
-              setAnswers(merged);
-              void executeSubmit(merged);
-            },
-          },
-        ]
-      );
+      const ok = await confirmAction({
+        title: 'Unanswered Checkpoints',
+        message: `There are ${missingItems.length} checklist items not evaluated yet. Mark remaining items as PASS and submit this inspection?`,
+        confirmText: 'Pass & Submit',
+        cancelText: 'Review Checklist',
+        tone: 'warning',
+        icon: 'warning',
+      });
+      if (!ok) return;
+      const merged = { ...currentAnswered };
+      missingItems.forEach(it => {
+        merged[it.key] = { status: 'PASS' };
+      });
+      setAnswers(merged);
+      await executeSubmit(merged);
       return;
     }
 
+    const ok = await confirmAction({
+      title: 'Submit Final Inspection?',
+      message: 'Once submitted, the inspection report and photos are locked and forwarded for Quality Review.',
+      confirmText: 'Submit Report',
+      cancelText: 'Keep Editing',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!ok) return;
     await executeSubmit(currentAnswered);
   }
 

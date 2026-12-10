@@ -6,6 +6,7 @@ import { ArrowLeft, CheckCircle2, Phone } from 'lucide-react-native';
 import { useAuth } from '../auth/AuthProvider';
 import { useAppTheme } from '../theme';
 import { CustomerButton } from '../components/customer-ui';
+import { confirmAction } from '../components/ConfirmModal';
 import { FormField, FormFooter, KeyboardAwareFormScreen } from '../components/KeyboardAwareFormScreen';
 import { fetchCustomerVehicles } from '../services/service-api';
 import {
@@ -68,6 +69,18 @@ export function ScrapRequestScreen({ navigation, route }: Props) {
     setErrors(found);
     if (Object.keys(found).length) { setFormError('Please fix the highlighted fields.'); return; }
     busyRef.current = true;
+    const ok = await confirmAction({
+      title: 'Submit Scrap Request?',
+      message: `Send your scrap valuation request for ${values.year || ''} ${values.make.trim()} ${values.model.trim()} to V MOTIV?`,
+      confirmText: 'Submit Request',
+      cancelText: 'Review',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!ok) {
+      busyRef.current = false;
+      return;
+    }
     setBusy(true);
     setFormError('');
     try {

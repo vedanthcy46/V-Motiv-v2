@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { confirmAction, ConfirmModalPortal } from '../components/ConfirmModal';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   AlertCircle,
@@ -121,34 +122,41 @@ export function SellingRequestDetailsScreen({ route, navigation }: Props) {
   }, [leadId]);
 
   async function handleAcceptOffer(offer: AcquisitionOffer) {
-    Alert.alert(
-      'Accept Acquisition Offer',
-      `Are you sure you want to accept the offer of ${formatPaise(offer.offerAmountPaise)}? Once accepted, our operations team will coordinate payment and vehicle transfer.`,
-      [
-        { text: 'Review Again', style: 'cancel' },
-        {
-          text: 'Confirm & Accept',
-          style: 'default',
-          onPress: async () => {
-            setActionLoading(true);
-            try {
-              await customer.acceptOffer(offer.id, offer.version);
-              Alert.alert('Offer accepted', 'Your response was recorded. Operations will contact you about the next verified handover and payment steps.');
-              loadLead();
-            } catch (err: any) {
-              Alert.alert('Unable to Accept', err.message || 'Offer could not be accepted. It may have expired or been updated.');
-              loadLead();
-            } finally {
-              setActionLoading(false);
-            }
-          },
-        },
-      ]
-    );
+    const ok = await confirmAction({
+      title: 'Accept Acquisition Offer?',
+      message: `Are you sure you want to accept the offer of ${formatPaise(offer.offerAmountPaise)}? Once accepted, our operations team will coordinate payment and vehicle transfer.`,
+      confirmText: 'Confirm & Accept',
+      cancelText: 'Review Again',
+      tone: 'primary',
+      icon: 'check',
+    });
+    if (!ok) return;
+
+    setActionLoading(true);
+    try {
+      await customer.acceptOffer(offer.id, offer.version);
+      Alert.alert('Offer accepted', 'Your response was recorded. Operations will contact you about the next verified handover and payment steps.');
+      loadLead();
+    } catch (err: any) {
+      Alert.alert('Unable to Accept', err.message || 'Offer could not be accepted. It may have expired or been updated.');
+      loadLead();
+    } finally {
+      setActionLoading(false);
+    }
   }
 
   async function handleDeclineOffer() {
     if (!selectedOffer) return;
+    const ok = await confirmAction({
+      title: 'Decline Acquisition Offer?',
+      message: `Are you sure you want to decline this offer of ${formatPaise(selectedOffer.offerAmountPaise)}?`,
+      confirmText: 'Decline Offer',
+      cancelText: 'Keep Offer',
+      tone: 'danger',
+      icon: 'warning',
+    });
+    if (!ok) return;
+
     setActionLoading(true);
     try {
       await customer.declineOffer(selectedOffer.id, {
@@ -172,6 +180,16 @@ export function SellingRequestDetailsScreen({ route, navigation }: Props) {
   }
 
   async function handleConfirmCancel() {
+    const ok = await confirmAction({
+      title: 'Cancel Selling Request?',
+      message: 'Are you sure you want to cancel your vehicle selling request? You will need to submit a new evaluation if you change your mind.',
+      confirmText: 'Cancel Request',
+      cancelText: 'Keep Request',
+      tone: 'danger',
+      icon: 'warning',
+    });
+    if (!ok) return;
+
     setActionLoading(true);
     try {
       await customer.cancelSellingRequest(
@@ -703,6 +721,7 @@ export function SellingRequestDetailsScreen({ route, navigation }: Props) {
             </View>
           </KeyboardAvoider>
         </View>
+        {cancelModalVisible ? <ConfirmModalPortal /> : null}
       </Modal>
 
       {/* Decline Feedback Modal */}
@@ -831,6 +850,7 @@ export function SellingRequestDetailsScreen({ route, navigation }: Props) {
             </View>
           </KeyboardAvoider>
         </View>
+        {declineModalVisible ? <ConfirmModalPortal /> : null}
       </Modal>
     </SafeAreaView>
   );

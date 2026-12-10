@@ -94,7 +94,36 @@ export const customer = {
   addresses() { return api<CustomerAddress[]>('/me/addresses'); },
   createAddress(input: { label: string; addressLine: string; city: string; pincode: string }) { return api<CustomerAddress>('/me/addresses', { method: 'POST', body: jsonBody(input) }); },
   removeAddress(id: string) { return api<void>(`/me/addresses/${id}`, { method: 'DELETE' }); },
-  createPrivacyRequest(requestType: 'DATA_ACCESS' | 'ACCOUNT_DELETION') { return api<{ id: string; requestType: string; status: string }>('/me/privacy-requests', { method: 'POST', body: jsonBody({ requestType }) }); },
+  privacyRequests() {
+    return api<Array<{
+      id: string;
+      requestType: 'DATA_ACCESS' | 'ACCOUNT_DELETION' | string;
+      status: string;
+      details?: Record<string, unknown> | null;
+      resolution?: string | null;
+      resolvedAt?: string | null;
+      createdAt: string;
+    }>>('/me/privacy-requests');
+  },
+  privacyDeletionScope() {
+    return api<{
+      version: string;
+      willDelete: Array<{ key: string; label: string; description: string }>;
+      willRetain: Array<{ key: string; label: string; description: string }>;
+    }>('/me/privacy-requests/deletion-scope');
+  },
+  createPrivacyRequest(requestType: 'DATA_ACCESS' | 'ACCOUNT_DELETION', reason?: string) {
+    return api<{
+      id: string;
+      requestType: string;
+      status: string;
+      scope?: {
+        version: string;
+        willDelete: Array<{ key: string; label: string; description: string }>;
+        willRetain: Array<{ key: string; label: string; description: string }>;
+      };
+    }>('/me/privacy-requests', { method: 'POST', body: jsonBody({ requestType, ...(reason ? { reason } : {}) }) });
+  },
   wishlist() { return api<VehicleSummary[]>('/me/wishlist'); },
   addWishlist(id: string) { return api<void>(`/me/wishlist/${id}`, { method: 'PUT' }); },
   removeWishlist(id: string) { return api<void>(`/me/wishlist/${id}`, { method: 'DELETE' }); },
