@@ -76,7 +76,11 @@ export function TestDriveDetailsScreen({ route, navigation }: Props) {
   }, [driveId]);
 
   function handleCallExecutive(phone?: string | null) {
-    const target = phone || '+918000000000';
+    const target = phone?.trim();
+    if (!target) {
+      Alert.alert('Phone Unavailable', 'No specialist phone number is available yet. Please reach out via Support in the app.');
+      return;
+    }
     Linking.openURL(`tel:${target}`).catch(() => {
       Alert.alert('Unable to Call', `Please dial ${target} directly.`);
     });

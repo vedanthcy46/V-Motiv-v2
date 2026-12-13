@@ -1672,12 +1672,30 @@ export class PrismaAdminStore implements AdminStore {
       throw new HttpError(403, 'BRANCH_SCOPE_DENIED');
     }
 
+    const reqDetails = request.details && typeof request.details === 'object' && !Array.isArray(request.details)
+      ? (request.details as Record<string, unknown>)
+      : null;
+    const alreadyExecutedDeletion = request.requestType === 'ACCOUNT_DELETION' && Boolean(reqDetails?.deletionSummary);
+    const isFinalized =
+      alreadyExecutedDeletion ||
+      request.status === 'COMPLETED' ||
+      request.status === 'APPROVED' ||
+      request.status === 'REJECTED';
+    if (isFinalized) {
+      throw new HttpError(
+        409,
+        alreadyExecutedDeletion || request.requestType === 'ACCOUNT_DELETION'
+          ? 'PRIVACY_DELETION_ALREADY_COMPLETED'
+          : 'PRIVACY_REQUEST_ALREADY_FINALIZED',
+        alreadyExecutedDeletion || request.status === 'COMPLETED' || request.status === 'APPROVED'
+          ? 'This privacy request has already been completed and is permanently locked.'
+          : 'This privacy request has already been rejected and is locked from further updates.',
+      );
+    }
+
     if (request.requestType === 'ACCOUNT_DELETION' && (status === 'APPROVED' || status === 'COMPLETED')) {
       if (!resolution?.trim()) {
         throw new HttpError(400, 'INVALID_INPUT', 'A resolution note is required to approve and execute account data deletion.');
-      }
-      if (request.status === 'COMPLETED') {
-        throw new HttpError(409, 'PRIVACY_DELETION_ALREADY_COMPLETED', 'This account deletion request has already been executed.');
       }
       const executed = await executeAccountDataDeletion(this.db, {
         requestId: id,

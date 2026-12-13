@@ -38,7 +38,7 @@ export type RootStack = {
   SupportCaseDetails: { caseId: string };
   MyGarage: undefined;
   ConnectGuest: { token?: string } | undefined;
-  ServiceHome: { preselectedVehicleId?: string } | undefined;
+  ServiceHome: { preselectedVehicleId?: string; preselectedCategoryKey?: string } | undefined;
   ServiceRequestDetails: { requestId: string };
   Wishlist: undefined;
   RentalHome: undefined;

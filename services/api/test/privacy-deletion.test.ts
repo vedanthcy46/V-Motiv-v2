@@ -296,5 +296,13 @@ describe('Customer Data Deletion Request & Admin Execution Workflow', () => {
     expect(meRes.status).toBe(403);
     expect(meRes.body.code).toBe('ACCOUNT_DELETED');
     expect(meRes.body.message).toBe('Account is deleted and unable to recover. Kindly login through another account.');
+
+    // 6. Attempting to modify or revert a completed privacy request is blocked (409)
+    const revertRes = await request(app)
+      .patch(`/api/v2/admin/support/privacy-requests/${reqId}`)
+      .set('Authorization', 'Bearer admin')
+      .send({ status: 'PROCESSING', resolution: 'Trying to reopen' });
+    expect(revertRes.status).toBe(409);
+    expect(revertRes.body.code).toBe('PRIVACY_DELETION_ALREADY_COMPLETED');
   });
 });

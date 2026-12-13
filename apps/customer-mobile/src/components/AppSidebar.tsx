@@ -21,14 +21,13 @@ import {
   Platform,
   BackHandler,
   Keyboard,
-  Linking,
   Modal,
   PanResponder,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { confirmAction } from './ConfirmModal';
 import {
-  Menu,
+  ArrowRight,
   X,
   House,
   CarFront,
@@ -47,6 +46,7 @@ import {
   LogIn,
   Recycle,
   Sparkles,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { comingSoonMessage, isFeatureOpen } from '../constants/features';
 import { useAppTheme } from '../theme';
@@ -57,7 +57,7 @@ import { safeBottom } from '../layout/safe-layout';
 import { INSPECTION_POINT } from '../constants/inspection';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const DRAWER_WIDTH = Math.min(320, SCREEN_WIDTH * 0.82);
+const DRAWER_WIDTH = Math.min(324, SCREEN_WIDTH * 0.84);
 
 // ─────────────────────────────────────────────────────────────
 // SIDEBAR CONTEXT
@@ -92,12 +92,11 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const insets = useSafeAreaInsets();
   const { theme, isDark } = useAppTheme();
+  const c = theme.colors;
   const { state, profile, signOut } = useAuth();
 
-  // Animation values
   const drawerAnim = useRef(new Animated.Value(0)).current;
 
-  // Track virtual keyboard visibility (Keyboard Aware)
   useEffect(() => {
     const showSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
@@ -107,7 +106,6 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
       () => setIsKeyboardVisible(false),
     );
-
     return () => {
       showSub.remove();
       hideSub.remove();
@@ -115,7 +113,6 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
   }, []);
 
   const openSidebar = useCallback(() => {
-    // Dismiss any active keyboard first before opening drawer
     Keyboard.dismiss();
     setIsOpen(true);
     Animated.spring(drawerAnim, {
@@ -130,7 +127,7 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
   const closeSidebar = useCallback(() => {
     Animated.timing(drawerAnim, {
       toValue: 0,
-      duration: 220,
+      duration: 210,
       useNativeDriver: true,
     }).start(() => {
       setIsOpen(false);
@@ -138,14 +135,10 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
   }, [drawerAnim]);
 
   const toggleSidebar = useCallback(() => {
-    if (isOpen) {
-      closeSidebar();
-    } else {
-      openSidebar();
-    }
+    if (isOpen) closeSidebar();
+    else openSidebar();
   }, [isOpen, openSidebar, closeSidebar]);
 
-  // Intercept Android hardware back button (Navigation Button Aware)
   useEffect(() => {
     if (!isOpen) return;
     const backSub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -166,28 +159,24 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
     [isOpen, openSidebar, closeSidebar, toggleSidebar, isKeyboardVisible],
   );
 
-  // Backdrop opacity interpolation
   const backdropOpacity = drawerAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, 0.65],
+    outputRange: [0, 0.6],
   });
 
-  // Drawer slide translateX interpolation
   const drawerTranslateX = drawerAnim.interpolate({
     inputRange: [0, 1],
     outputRange: [-DRAWER_WIDTH, 0],
   });
 
-  // Floating trigger button positioning (Navigation Button Aware & Keyboard Aware):
-  // Safe bounds: below system top bar/headers and above bottom tabs / Android 3-button navigation bar
-  const minTriggerY = insets.top + 70;
-  const maxTriggerY = Math.max(minTriggerY + 120, SCREEN_HEIGHT - insets.bottom - 130);
-  const defaultTriggerY = Math.min(Math.max(Math.round(SCREEN_HEIGHT * 0.4), minTriggerY), maxTriggerY);
+  // Edge pull-tab safe vertical bounds
+  const minTriggerY = insets.top + 74;
+  const maxTriggerY = Math.max(minTriggerY + 120, SCREEN_HEIGHT - insets.bottom - 136);
+  const defaultTriggerY = Math.min(Math.max(Math.round(SCREEN_HEIGHT * 0.42), minTriggerY), maxTriggerY);
 
   const [triggerY, setTriggerY] = useState(defaultTriggerY);
   const triggerYRef = useRef(defaultTriggerY);
 
-  // Keep trigger within valid bounds if insets change (e.g., orientation or system bar changes)
   useEffect(() => {
     if (triggerYRef.current < minTriggerY) {
       triggerYRef.current = minTriggerY;
@@ -202,13 +191,9 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_, gesture) => {
-          // Claim gesture if user drags vertically by > 5px or drags right by > 12px
-          return Math.abs(gesture.dy) > 5 || gesture.dx > 12;
-        },
+        onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 5 || gesture.dx > 10,
         onPanResponderMove: (_, gesture) => {
-          // If flicked/swiped right towards center of screen, open sidebar
-          if (gesture.dx > 35) {
+          if (gesture.dx > 28) {
             openSidebar();
             return;
           }
@@ -216,7 +201,7 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
           setTriggerY(nextY);
         },
         onPanResponderRelease: (_, gesture) => {
-          if (gesture.dx > 30) {
+          if (gesture.dx > 22) {
             openSidebar();
             return;
           }
@@ -228,12 +213,10 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
     [openSidebar, minTriggerY, maxTriggerY],
   );
 
-  const { state: authState } = useAuth();
-
   const handleNavToTab = (tab: keyof Tabs) => {
     closeSidebar();
     setTimeout(() => {
-      if (authState !== 'signed-in' && tab !== 'Explore') {
+      if (state !== 'signed-in' && tab !== 'Explore') {
         navigateToTab('Account');
         return;
       }
@@ -245,7 +228,7 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
     closeSidebar();
     setTimeout(() => {
       const allowedWithoutAuth = ['Vehicle', 'VehicleGallery', 'InspectionHighlights', 'CitySelection'];
-      if (authState !== 'signed-in' && !allowedWithoutAuth.includes(route)) {
+      if (state !== 'signed-in' && !allowedWithoutAuth.includes(route)) {
         navigateToTab('Account');
         return;
       }
@@ -253,42 +236,97 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
     }, 150);
   };
 
-  const handleCallHelpline = () => {
-    closeSidebar();
-    Linking.openURL('tel:1800866848').catch(() => {});
-  };
+  const iconTint = isDark ? c.brandAccent : c.brandNavy;
+  const iconBoxBg = isDark ? 'rgba(247, 181, 3, 0.12)' : c.surfaceSecondary;
+  const mutedChevron = isDark ? c.textMuted : '#94A3B8';
+
+  const renderNavRow = ({
+    label,
+    subtitle,
+    Icon,
+    onPress,
+    badge,
+    disabledStyle,
+    rightPill,
+  }: {
+    label: string;
+    subtitle: string;
+    Icon: LucideIcon;
+    onPress: () => void;
+    badge?: string;
+    disabledStyle?: boolean;
+    rightPill?: string;
+  }) => (
+    <TouchableOpacity
+      key={label}
+      style={[styles.navItem, disabledStyle && { opacity: 0.62 }]}
+      onPress={onPress}
+      accessibilityState={disabledStyle ? { disabled: true } : undefined}
+      activeOpacity={0.72}
+    >
+      <View style={[styles.navIconBox, { backgroundColor: iconBoxBg, borderColor: c.border }]}>
+        <Icon size={17} color={iconTint} />
+      </View>
+      <View style={styles.navTextBox}>
+        <View style={styles.navTitleRow}>
+          <Text numberOfLines={1} style={[styles.navTitle, { color: c.textPrimary }]}>
+            {label}
+          </Text>
+          {badge ? (
+            <View style={[styles.inlineBadge, { backgroundColor: c.brandAccent }]}>
+              <Text style={[styles.inlineBadgeText, { color: c.brandNavy }]}>{badge}</Text>
+            </View>
+          ) : null}
+          {rightPill ? (
+            <View
+              style={[
+                styles.cityPill,
+                { backgroundColor: isDark ? 'rgba(247, 181, 3, 0.14)' : '#FFF5D6' },
+              ]}
+            >
+              <Text style={[styles.cityPillText, { color: isDark ? c.brandAccent : c.brandNavy }]}>
+                {rightPill}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        <Text numberOfLines={1} style={[styles.navSubtitle, { color: c.textSecondary }]}>
+          {subtitle}
+        </Text>
+      </View>
+      <ChevronRight size={15} color={mutedChevron} />
+    </TouchableOpacity>
+  );
 
   return (
     <SidebarContext.Provider value={contextValue}>
       <View style={styles.container}>
-        {/* Main app screens */}
         {children}
 
-        {/* ── Floating Sidebar Trigger Handle (Navigation Button Aware & Keyboard Aware) ── */}
+        {/* ── Minimal Left-Bezel Edge Pull Tab (Option 1) ── */}
         {!isOpen && !isKeyboardVisible && (
           <View
             {...panResponder.panHandlers}
-            style={[
-              styles.floatingTrigger,
-              {
-                top: triggerY,
-                backgroundColor: isDark ? 'rgba(14, 35, 67, 0.94)' : 'rgba(6, 26, 56, 0.96)',
-                borderColor: isDark ? 'rgba(247, 181, 3, 0.45)' : 'rgba(247, 181, 3, 0.6)',
-                shadowColor: '#000',
-              },
-            ]}
+            style={[styles.pullTabHitZone, { top: triggerY }]}
           >
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Open Navigation Sidebar"
-              accessibilityHint="Opens the main navigation menu, or drag vertically to reposition"
+              accessibilityLabel="Open Navigation Menu"
+              accessibilityHint="Tap or swipe right to open menu, or drag vertically along the left edge"
               onPress={openSidebar}
-              activeOpacity={0.8}
-              style={styles.triggerTouchable}
+              activeOpacity={0.85}
+              style={styles.pullTabTouchable}
             >
-              <View style={styles.triggerInner}>
-                <Menu size={18} color="#F7B503" />
-                <View style={styles.triggerDot} />
+              <View
+                style={[
+                  styles.pullTabPill,
+                  {
+                    backgroundColor: isDark ? 'rgba(17, 39, 68, 0.92)' : 'rgba(6, 26, 56, 0.9)',
+                    borderColor: isDark ? 'rgba(247, 181, 3, 0.5)' : 'rgba(247, 181, 3, 0.65)',
+                  },
+                ]}
+              >
+                <View style={[styles.pullTabBar, { backgroundColor: c.brandAccent }]} />
               </View>
             </TouchableOpacity>
           </View>
@@ -303,15 +341,7 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
             onRequestClose={closeSidebar}
           >
             <View style={styles.drawerModalContainer}>
-              {/* Dimmed backdrop */}
-              <Animated.View
-                style={[
-                  styles.backdrop,
-                  {
-                    opacity: backdropOpacity,
-                  },
-                ]}
-              >
+              <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
                 <Pressable
                   style={StyleSheet.absoluteFill}
                   onPress={closeSidebar}
@@ -319,408 +349,264 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
                 />
               </Animated.View>
 
-              {/* Drawer Sheet */}
               <Animated.View
                 style={[
                   styles.drawerSheet,
                   {
                     width: DRAWER_WIDTH,
-                    backgroundColor: isDark ? '#08172c' : '#FFFFFF',
-                    borderRightColor: isDark ? 'rgba(247, 181, 3, 0.2)' : 'rgba(226, 232, 240, 0.95)',
+                    backgroundColor: c.background,
+                    borderRightColor: c.border,
                     transform: [{ translateX: drawerTranslateX }],
-                    paddingTop: Math.max(insets.top, 16),
-                    paddingBottom: safeBottom(insets.bottom, 16),
+                    paddingTop: Math.max(insets.top, 14),
+                    paddingBottom: safeBottom(insets.bottom, 14),
                   },
                 ]}
               >
-                {/* ── Drawer Header ── */}
-                <View
-                  style={[
-                    styles.drawerHeader,
-                    {
-                      borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
-                    },
-                  ]}
-                >
+                {/* ── Header ── */}
+                <View style={[styles.drawerHeader, { borderBottomColor: c.divider }]}>
                   <View style={{ flex: 1 }}>
                     <View style={styles.brandRow}>
-                      <Text style={[styles.brandTitle, { color: isDark ? '#FFFFFF' : '#061A38' }]}>
-                        V MOTIV
-                      </Text>
-                      <View style={styles.brandPill}>
-                        <Text style={styles.brandPillText}>AUTO</Text>
+                      <Text style={[styles.brandTitle, { color: c.textPrimary }]}>V MOTIV</Text>
+                      <View style={[styles.brandPill, { backgroundColor: c.brandAccent }]}>
+                        <Text style={[styles.brandPillText, { color: c.brandNavy }]}>AUTO CARE</Text>
                       </View>
                     </View>
-                    <Text style={styles.brandTagline}>All-in-One Mobility Ecosystem</Text>
+                    <Text style={[styles.brandTagline, { color: c.textSecondary }]}>
+                      Service · Certified Cars · Mobility
+                    </Text>
                   </View>
 
                   <TouchableOpacity
                     onPress={closeSidebar}
-                    style={[
-                      styles.closeButton,
-                      {
-                        backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.05)',
-                      },
-                    ]}
+                    style={[styles.closeButton, { backgroundColor: c.surfaceSecondary }]}
                     accessibilityLabel="Close menu"
                   >
-                    <X size={18} color={isDark ? '#F8FAFC' : '#0F172A'} />
+                    <X size={18} color={c.textPrimary} />
                   </TouchableOpacity>
                 </View>
 
-                {/* ── User Profile Snapshot ── */}
+                {/* ── Compact Member Card ── */}
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={() => handleNavToTab('Account')}
-                  style={[
-                    styles.profileCard,
-                    {
-                      backgroundColor: isDark ? 'rgba(14, 35, 67, 0.7)' : '#F8FAFC',
-                      borderColor: isDark ? 'rgba(247, 181, 3, 0.25)' : '#E2E8F0',
-                    },
-                  ]}
+                  style={[styles.profileCard, { backgroundColor: c.surface, borderColor: c.border }]}
                 >
-                  <View style={styles.avatarCircle}>
-                    <Text style={styles.avatarInitial}>
+                  <View style={[styles.avatarCircle, { backgroundColor: c.brandAccent }]}>
+                    <Text style={[styles.avatarInitial, { color: c.brandNavy }]}>
                       {profile?.displayName ? profile.displayName.charAt(0).toUpperCase() : 'V'}
                     </Text>
                   </View>
                   <View style={{ flex: 1, marginLeft: 10 }}>
-                    <Text style={[styles.profileName, { color: isDark ? '#FFFFFF' : '#061A38' }]} numberOfLines={1}>
-                      {profile?.displayName || 'V MOTIV Explorer'}
+                    <Text style={[styles.profileName, { color: c.textPrimary }]} numberOfLines={1}>
+                      {profile?.displayName || 'V MOTIV Guest'}
                     </Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
+                    <View style={styles.profileMetaRow}>
                       {state === 'signed-in' ? (
                         <>
-                          <ShieldCheck size={12} color="#10B981" />
-                          <Text style={styles.profileBadgeText}>Verified Member</Text>
+                          <ShieldCheck size={12} color={c.success} />
+                          <Text style={[styles.profileBadgeText, { color: c.success }]}>Verified Member</Text>
                         </>
                       ) : (
                         <>
-                          <Sparkles size={12} color="#F7B503" />
-                          <Text style={[styles.profileBadgeText, { color: '#F7B503' }]}>Guest · Tap to Sign In</Text>
+                          <Sparkles size={12} color={isDark ? c.brandAccent : c.brandNavy} />
+                          <Text style={[styles.profileBadgeText, { color: isDark ? c.brandAccent : c.brandNavy }]}>
+                            Tap to Sign In
+                          </Text>
                         </>
                       )}
-                    </View>
-                    {profile?.preferredCity ? (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 }}>
-                        <MapPin size={10} color="#F7B503" />
-                        <Text style={[styles.profileCityText, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                          {profile.preferredCity}
+                      {profile?.preferredCity ? (
+                        <Text style={[styles.profileCityText, { color: c.textSecondary }]} numberOfLines={1}>
+                          · {profile.preferredCity}
                         </Text>
-                      </View>
-                    ) : null}
+                      ) : null}
+                    </View>
                   </View>
-                  <ChevronRight size={16} color={isDark ? '#94A3B8' : '#64748B'} />
+                  <ChevronRight size={16} color={mutedChevron} />
                 </TouchableOpacity>
 
-                {/* ── Scrollable Navigation Items (Navigation Aware) ── */}
+                {/* ── Featured Main Business CTA: Car Service ── */}
+                <TouchableOpacity
+                  activeOpacity={0.88}
+                  onPress={() => handleNavToStack('ServiceHome')}
+                  style={[
+                    styles.serviceHeroTile,
+                    {
+                      backgroundColor: c.surface,
+                      borderColor: c.brandAccent,
+                    },
+                  ]}
+                >
+                  <View style={[styles.serviceHeroIcon, { backgroundColor: c.brandAccent }]}>
+                    <Wrench size={18} color={c.brandNavy} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.navTitleRow}>
+                      <Text style={[styles.serviceHeroTitle, { color: c.textPrimary }]}>Book Car Service</Text>
+                      <View style={[styles.inlineBadge, { backgroundColor: c.brandAccent }]}>
+                        <Text style={[styles.inlineBadgeText, { color: c.brandNavy }]}>MAIN</Text>
+                      </View>
+                    </View>
+                    <Text style={[styles.serviceHeroSub, { color: c.textSecondary }]} numberOfLines={1}>
+                      Doorstep pickup, diagnostics &amp; hub QC
+                    </Text>
+                  </View>
+                  <ArrowRight size={17} color={isDark ? c.brandAccent : c.brandNavy} />
+                </TouchableOpacity>
+
+                {/* ── Scrollable Navigation Sections ── */}
                 <ScrollView
                   style={styles.navScroll}
                   contentContainerStyle={styles.navScrollContent}
                   showsVerticalScrollIndicator={false}
                   bounces={false}
                 >
-                  {/* SECTION 1: CORE VEHICLE SERVICES */}
-                  <Text style={[styles.sectionHeading, { color: isDark ? '#F7B503' : '#B45309' }]}>
-                    AUTOMOTIVE SERVICES
+                  <Text style={[styles.sectionHeading, { color: c.textMuted }]}>MY MOBILITY &amp; BOOKINGS</Text>
+                  {renderNavRow({
+                    label: 'Home',
+                    subtitle: 'Service hub & featured vehicles',
+                    Icon: House,
+                    onPress: () => handleNavToTab('Home'),
+                  })}
+                  {renderNavRow({
+                    label: 'My Garage',
+                    subtitle: 'Vehicles, docs & Connect QR',
+                    Icon: Warehouse,
+                    onPress: () => handleNavToTab('Garage'),
+                  })}
+                  {renderNavRow({
+                    label: 'Activity & Bookings',
+                    subtitle: 'Service jobs, drives & enquiries',
+                    Icon: ClipboardList,
+                    onPress: () => handleNavToTab('Activity'),
+                  })}
+                  {renderNavRow({
+                    label: 'Saved Addresses',
+                    subtitle: 'Pickup & return locations',
+                    Icon: MapPin,
+                    onPress: () => handleNavToStack('Addresses'),
+                  })}
+                  {renderNavRow({
+                    label: 'Saved Cars Wishlist',
+                    subtitle: 'Shortlisted pre-owned cars',
+                    Icon: Bookmark,
+                    onPress: () => handleNavToStack('Wishlist'),
+                  })}
+
+                  <Text style={[styles.sectionHeading, { color: c.textMuted, marginTop: 14 }]}>
+                    EXPLORE V MOTIV
                   </Text>
-
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToTab('Home')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.15)' : '#EFF6FF' }]}>
-                      <House size={18} color="#3B82F6" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>Home</Text>
-                      <Text style={styles.navSubtitle}>Dashboard & featured deals</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToTab('Explore')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5' }]}>
-                      <CarFront size={18} color="#10B981" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>Buy Pre-Owned Fleet</Text>
-                      <Text style={styles.navSubtitle}>{INSPECTION_POINT} certified cars</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.navItem, !isFeatureOpen('rental') && { opacity: 0.6 }]}
-                    onPress={() => {
+                  {renderNavRow({
+                    label: 'Buy Certified Cars',
+                    subtitle: `${INSPECTION_POINT} inspected fleet`,
+                    Icon: CarFront,
+                    onPress: () => handleNavToTab('Explore'),
+                  })}
+                  {renderNavRow({
+                    label: 'Sell Your Car',
+                    subtitle: 'Instant evaluation & offer',
+                    Icon: Tag,
+                    onPress: () => handleNavToStack('Sell'),
+                  })}
+                  {renderNavRow({
+                    label: 'Self-Drive Rentals',
+                    subtitle: 'Hourly & daily rental cars',
+                    Icon: KeyRound,
+                    badge: isFeatureOpen('rental') ? 'NEW' : 'SOON',
+                    disabledStyle: !isFeatureOpen('rental'),
+                    onPress: () => {
                       if (isFeatureOpen('rental')) {
                         handleNavToStack('RentalHome');
                         return;
                       }
                       const message = comingSoonMessage('rental');
                       Alert.alert(message.title, message.body, [{ text: 'Got it' }]);
-                    }}
-                    accessibilityState={{ disabled: !isFeatureOpen('rental') }}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(247, 181, 3, 0.15)' : '#FFFBEB' }]}>
-                      <KeyRound size={18} color="#F7B503" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>Self-Drive Rentals</Text>
-                        <View style={styles.popularBadge}>
-                          <Text style={styles.popularBadgeText}>{isFeatureOpen('rental') ? 'NEW' : 'COMING SOON'}</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.navSubtitle}>Hourly & daily fleet cars</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
+                    },
+                  })}
+                  {renderNavRow({
+                    label: 'Scrap a Vehicle',
+                    subtitle: 'Authorized EOL disposal',
+                    Icon: Recycle,
+                    onPress: () => handleNavToStack('ScrapRequest'),
+                  })}
 
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToStack('ServiceHome')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(168, 85, 247, 0.15)' : '#FAF5FF' }]}>
-                      <Wrench size={18} color="#A855F7" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>Service & Repairs</Text>
-                        <View style={styles.popularBadge}>
-                          <Text style={styles.popularBadgeText}>MAIN</Text>
-                        </View>
-                      </View>
-                      <Text style={styles.navSubtitle}>Maintenance, RSA & parts</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToStack('ScrapRequest')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5' }]}>
-                      <Recycle size={18} color="#10B981" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>Scrap a Car</Text>
-                      <Text style={styles.navSubtitle}>Responsible disposal</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToStack('Sell')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(236, 72, 153, 0.15)' : '#FDF2F8' }]}>
-                      <Tag size={18} color="#EC4899" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>Sell Your Car</Text>
-                      <Text style={styles.navSubtitle}>Instant free valuation</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
-
-                  {/* SECTION 2: MY MOBILITY */}
-                  <Text style={[styles.sectionHeading, { color: isDark ? '#94A3B8' : '#64748B', marginTop: 14 }]}>
-                    MY MOBILITY
+                  <Text style={[styles.sectionHeading, { color: c.textMuted, marginTop: 14 }]}>
+                    ASSISTANCE &amp; SETTINGS
                   </Text>
-
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToTab('Garage')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(14, 165, 233, 0.15)' : '#F0F9FF' }]}>
-                      <Warehouse size={18} color="#0EA5E9" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>My Garage</Text>
-                      <Text style={styles.navSubtitle}>Vehicle docs & service logs</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToTab('Activity')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(20, 184, 166, 0.15)' : '#F0FDFA' }]}>
-                      <ClipboardList size={18} color="#14B8A6" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>Activity & Bookings</Text>
-                      <Text style={styles.navSubtitle}>Rentals, test drives & jobs</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToStack('Wishlist')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEF2F2' }]}>
-                      <Bookmark size={18} color="#EF4444" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>Saved Cars Wishlist</Text>
-                      <Text style={styles.navSubtitle}>Favorite shortlisted vehicles</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToStack('Addresses')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(139, 92, 246, 0.15)' : '#F5F3FF' }]}>
-                      <MapPin size={18} color="#8B5CF6" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>Saved Hub Addresses</Text>
-                      <Text style={styles.navSubtitle}>Pickup & doorstep delivery</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
-
-                  {/* SECTION 3: SUPPORT & PREFERENCES */}
-                  <Text style={[styles.sectionHeading, { color: isDark ? '#94A3B8' : '#64748B', marginTop: 14 }]}>
-                    ASSISTANCE & SETTINGS
-                  </Text>
-
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToStack('CitySelection')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(247, 181, 3, 0.15)' : '#FFFBEB' }]}>
-                      <MapPin size={18} color="#F7B503" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>Explore City</Text>
-                        {profile?.preferredCity ? (
-                          <View style={styles.cityPill}>
-                            <Text style={styles.cityPillText}>{profile.preferredCity}</Text>
-                          </View>
-                        ) : null}
-                      </View>
-                      <Text style={styles.navSubtitle}>Hubs & inventory locations</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToStack('Support')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#FFFBEB' }]}>
-                      <PhoneCall size={18} color="#F59E0B" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>24/7 Roadside Assistance</Text>
-                      <Text style={styles.navSubtitle}>Emergency helpline & support</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.navItem}
-                    onPress={() => handleNavToTab('Account')}
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.navIconBox, { backgroundColor: isDark ? 'rgba(100, 116, 139, 0.15)' : '#F1F5F9' }]}>
-                      <CircleUserRound size={18} color="#64748B" />
-                    </View>
-                    <View style={styles.navTextBox}>
-                      <Text style={[styles.navTitle, { color: isDark ? '#F8FAFC' : '#0F172A' }]}>Profile & Settings</Text>
-                      <Text style={styles.navSubtitle}>Security, terms & privacy</Text>
-                    </View>
-                    <ChevronRight size={15} color={isDark ? '#64748B' : '#94A3B8'} />
-                  </TouchableOpacity>
+                  {renderNavRow({
+                    label: 'Explore City',
+                    subtitle: 'Switch hub & inventory city',
+                    Icon: MapPin,
+                    rightPill: profile?.preferredCity || undefined,
+                    onPress: () => handleNavToStack('CitySelection'),
+                  })}
+                  {renderNavRow({
+                    label: 'Help & Support',
+                    subtitle: 'Support cases & FAQs',
+                    Icon: PhoneCall,
+                    onPress: () => handleNavToStack('Support'),
+                  })}
+                  {renderNavRow({
+                    label: 'Profile & Settings',
+                    subtitle: 'Account, security, terms & privacy',
+                    Icon: CircleUserRound,
+                    onPress: () => handleNavToTab('Account'),
+                  })}
                 </ScrollView>
 
-                {/* ── Drawer Footer (Navigation Button Aware) ── */}
-                <View
-                  style={[
-                    styles.drawerFooter,
-                    {
-                      borderTopColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
-                    },
-                  ]}
-                >
-                  {/* Roadside Emergency Quick Call */}
-                  <TouchableOpacity
-                    onPress={handleCallHelpline}
-                    activeOpacity={0.8}
-                    style={[
-                      styles.helplineBtn,
-                      {
-                        backgroundColor: isDark ? 'rgba(247, 181, 3, 0.12)' : '#FEF3C7',
-                        borderColor: isDark ? 'rgba(247, 181, 3, 0.35)' : '#FDE68A',
-                      },
-                    ]}
-                  >
-                    <PhoneCall size={14} color="#D97706" />
-                    <Text style={styles.helplineText}>Fleet Emergency: 1800-866-848</Text>
-                  </TouchableOpacity>
-
-                  {/* Auth Action Button */}
-                  {state === 'signed-in' ? (
+                {/* ── Clean Compact Footer ── */}
+                <View style={[styles.drawerFooter, { borderTopColor: c.divider }]}>
+                  <View style={styles.footerRow}>
                     <TouchableOpacity
-                      onPress={() => {
-                        void confirmAction({
-                          title: 'Sign Out of V MOTIV?',
-                          message: 'Your saved searches, bookings, and vehicle alerts will remain available when you sign back in.',
-                          confirmText: 'Sign Out',
-                          cancelText: 'Cancel',
-                          tone: 'danger',
-                          icon: 'logout',
-                        }).then((ok) => {
-                          if (!ok) return;
-                          closeSidebar();
-                          void signOut();
-                        });
-                      }}
-                      style={styles.authActionBtn}
-                      activeOpacity={0.75}
+                      onPress={() => handleNavToStack('Support')}
+                      activeOpacity={0.8}
+                      style={[
+                        styles.footerBtn,
+                        {
+                          backgroundColor: isDark ? 'rgba(247, 181, 3, 0.12)' : '#FFF5D6',
+                          borderColor: isDark ? 'rgba(247, 181, 3, 0.35)' : '#FDE68A',
+                        },
+                      ]}
                     >
-                      <LogOut size={14} color={isDark ? '#94A3B8' : '#64748B'} />
-                      <Text style={[styles.authActionText, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                        Sign Out
+                      <PhoneCall size={14} color={iconTint} />
+                      <Text numberOfLines={1} style={[styles.footerBtnText, { color: iconTint }]}>
+                        Support Desk
                       </Text>
                     </TouchableOpacity>
-                  ) : (
-                    <TouchableOpacity
-                      onPress={() => handleNavToTab('Account')}
-                      style={styles.authActionBtn}
-                      activeOpacity={0.75}
-                    >
-                      <LogIn size={14} color="#F7B503" />
-                      <Text style={[styles.authActionText, { color: '#F7B503', fontWeight: '700' }]}>
-                        Sign In / Register
-                      </Text>
-                    </TouchableOpacity>
-                  )}
 
-                  <Text style={styles.appVersionText}>V MOTIV Customer App · v2.4.0</Text>
+                    {state === 'signed-in' ? (
+                      <TouchableOpacity
+                        onPress={() => {
+                          void confirmAction({
+                            title: 'Sign Out of V MOTIV?',
+                            message: 'Your saved searches, bookings, and vehicle alerts will remain available when you sign back in.',
+                            confirmText: 'Sign Out',
+                            cancelText: 'Cancel',
+                            tone: 'danger',
+                            icon: 'logout',
+                          }).then((ok) => {
+                            if (!ok) return;
+                            closeSidebar();
+                            void signOut();
+                          });
+                        }}
+                        style={[styles.footerBtn, { backgroundColor: c.surface, borderColor: c.border }]}
+                        activeOpacity={0.75}
+                      >
+                        <LogOut size={14} color={c.textSecondary} />
+                        <Text style={[styles.footerBtnText, { color: c.textSecondary }]}>Sign Out</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <TouchableOpacity
+                        onPress={() => handleNavToTab('Account')}
+                        style={[styles.footerBtn, { backgroundColor: c.brandAccent, borderColor: c.brandAccent }]}
+                        activeOpacity={0.8}
+                      >
+                        <LogIn size={14} color={c.brandNavy} />
+                        <Text style={[styles.footerBtnText, { color: c.brandNavy }]}>Sign In</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  <Text style={[styles.appVersionText, { color: c.textMuted }]}>V MOTIV Customer</Text>
                 </View>
               </Animated.View>
             </View>
@@ -731,48 +617,45 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
   );
 }
 
-// ─────────────────────────────────────────────────────────────
-// STYLES
-// ─────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  floatingTrigger: {
+  container: { flex: 1 },
+  pullTabHitZone: {
     position: 'absolute',
     left: 0,
-    width: 38,
-    height: 48,
-    borderTopRightRadius: 16,
-    borderBottomRightRadius: 16,
-    borderWidth: 1.5,
+    width: 24,
+    height: 64,
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+    zIndex: 9999,
+  },
+  pullTabTouchable: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+  },
+  pullTabPill: {
+    width: 11,
+    height: 46,
+    borderTopRightRadius: 10,
+    borderBottomRightRadius: 10,
+    borderWidth: 1,
     borderLeftWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 9999,
-    elevation: 12,
-    shadowOffset: { width: 2, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
+    elevation: 6,
+    shadowColor: '#000000',
+    shadowOffset: { width: 1, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    opacity: 0.85,
   },
-  triggerInner: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  triggerTouchable: {
-    width: '100%',
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  triggerDot: {
-    width: 4,
-    height: 4,
+  pullTabBar: {
+    width: 3,
+    height: 22,
     borderRadius: 2,
-    backgroundColor: '#F7B503',
-    marginTop: 3,
   },
+
   drawerModalContainer: {
     flex: 1,
     flexDirection: 'row',
@@ -787,9 +670,8 @@ const styles = StyleSheet.create({
     elevation: 24,
     shadowColor: '#000000',
     shadowOffset: { width: 6, height: 0 },
-    shadowOpacity: 0.45,
+    shadowOpacity: 0.4,
     shadowRadius: 20,
-    display: 'flex',
     flexDirection: 'column',
   },
   drawerHeader: {
@@ -797,7 +679,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 18,
-    paddingBottom: 14,
+    paddingBottom: 12,
     borderBottomWidth: 1,
   },
   brandRow: {
@@ -806,12 +688,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   brandTitle: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '900',
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
   },
   brandPill: {
-    backgroundColor: '#F7B503',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -819,12 +700,10 @@ const styles = StyleSheet.create({
   brandPillText: {
     fontSize: 9,
     fontWeight: '900',
-    color: '#061A38',
     letterSpacing: 0.5,
   },
   brandTagline: {
-    fontSize: 10,
-    color: '#94A3B8',
+    fontSize: 11,
     marginTop: 2,
     fontWeight: '500',
   },
@@ -835,79 +714,102 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   profileCard: {
     flexDirection: 'row',
     alignItems: 'center',
     marginHorizontal: 16,
     marginTop: 12,
-    marginBottom: 8,
-    padding: 12,
+    padding: 11,
     borderRadius: 14,
     borderWidth: 1,
   },
   avatarCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#F7B503',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarInitial: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
-    color: '#061A38',
   },
   profileName: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
   },
+  profileMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
   profileBadgeText: {
-    fontSize: 10,
-    color: '#10B981',
+    fontSize: 10.5,
     fontWeight: '600',
   },
   profileCityText: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: '600',
+    flexShrink: 1,
   },
-  cityPill: {
-    backgroundColor: 'rgba(247, 181, 3, 0.15)',
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
+
+  serviceHeroTile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 10,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 14,
+    borderWidth: 1.5,
   },
-  cityPillText: {
-    fontSize: 9,
+  serviceHeroIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  serviceHeroTitle: {
+    fontSize: 14,
     fontWeight: '800',
-    color: '#D97706',
   },
+  serviceHeroSub: {
+    fontSize: 11,
+    marginTop: 1,
+  },
+
   navScroll: {
     flex: 1,
   },
   navScrollContent: {
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 10,
   },
   sectionHeading: {
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.8,
     textTransform: 'uppercase',
-    marginBottom: 6,
+    marginBottom: 4,
     marginLeft: 6,
   },
   navItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 9,
-    paddingHorizontal: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
     borderRadius: 10,
   },
   navIconBox: {
     width: 34,
     height: 34,
-    borderRadius: 9,
+    borderRadius: 10,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -915,61 +817,68 @@ const styles = StyleSheet.create({
   navTextBox: {
     flex: 1,
   },
+  navTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   navTitle: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
+    flexShrink: 1,
   },
   navSubtitle: {
-    fontSize: 10,
-    color: '#64748B',
+    fontSize: 11,
     marginTop: 1,
   },
-  popularBadge: {
-    backgroundColor: '#F7B503',
-    paddingHorizontal: 4,
+  inlineBadge: {
+    paddingHorizontal: 5,
     paddingVertical: 1,
-    borderRadius: 3,
+    borderRadius: 4,
   },
-  popularBadgeText: {
-    fontSize: 8,
+  inlineBadgeText: {
+    fontSize: 8.5,
     fontWeight: '900',
-    color: '#061A38',
+    letterSpacing: 0.4,
   },
+  cityPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 5,
+  },
+  cityPillText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+  },
+
   drawerFooter: {
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: 10,
     borderTopWidth: 1,
     gap: 8,
   },
-  helplineBtn: {
+  footerRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  footerBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 9,
+    paddingHorizontal: 8,
     borderRadius: 10,
     borderWidth: 1,
   },
-  helplineText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#B45309',
-  },
-  authActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 6,
-  },
-  authActionText: {
+  footerBtnText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   appVersionText: {
-    fontSize: 9,
-    color: '#64748B',
+    fontSize: 10,
     textAlign: 'center',
-    marginTop: 2,
+    fontWeight: '500',
   },
 });

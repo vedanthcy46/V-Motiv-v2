@@ -72,7 +72,11 @@ export function PurchaseEnquiryDetailsScreen({ route, navigation }: Props) {
   }, [enquiryId]);
 
   function handleCallAdvisor(phone?: string | null) {
-    const target = phone || '+918000000000';
+    const target = phone?.trim();
+    if (!target) {
+      Alert.alert('Phone Unavailable', 'No advisor phone number is available yet. Please reach out via Support in the app.');
+      return;
+    }
     Linking.openURL(`tel:${target}`).catch(() => {
       Alert.alert('Unable to Call', `Please dial ${target} directly.`);
     });
@@ -345,13 +349,15 @@ export function PurchaseEnquiryDetailsScreen({ route, navigation }: Props) {
               </Text>
               <Text style={styles.advisorTitle}>Relationship & Sales Desk</Text>
             </View>
-            <TouchableOpacity
-              style={styles.callAdvisorBtn}
-              onPress={() => handleCallAdvisor(latestQuote?.authorPhone)}
-            >
-              <Phone size={18} color="#061A38" />
-              <Text style={styles.callAdvisorText}>Call</Text>
-            </TouchableOpacity>
+            {latestQuote?.authorPhone ? (
+              <TouchableOpacity
+                style={styles.callAdvisorBtn}
+                onPress={() => handleCallAdvisor(latestQuote.authorPhone)}
+              >
+                <Phone size={18} color="#061A38" />
+                <Text style={styles.callAdvisorText}>Call</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
 

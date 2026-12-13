@@ -1,10 +1,29 @@
 import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Bookmark, Calendar, CheckCircle2, Fuel, Gauge, MapPin } from 'lucide-react-native';
+import { Calendar, Camera, CheckCircle2, Heart, MapPin, ShieldCheck } from 'lucide-react-native';
+import { CaptionScrim } from './CaptionScrim';
 import { PriceBlock } from './PriceBlock';
 import { useAppTheme, radius, space } from '../theme';
 import type { VehicleSummary } from '../types';
 import { INSPECTION_POINTS } from '../constants/inspection';
+
+function formatTitleCase(value?: string | null): string {
+  if (!value) return '';
+  return value
+    .toLowerCase()
+    .split(/[\s_-]+/)
+    .filter(Boolean)
+    .map(part => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function formatOwnership(count?: number | null): string | null {
+  if (!count || count < 1) return null;
+  if (count === 1) return '1st Owner';
+  if (count === 2) return '2nd Owner';
+  if (count === 3) return '3rd Owner';
+  return `${count}th Owner`;
+}
 
 export function VehicleCard({
   vehicle: listing,
@@ -23,6 +42,18 @@ export function VehicleCard({
   const c = theme.colors;
   const vehicle = listing.vehicle;
   const image = listing.media[0]?.url;
+  const photoCount = listing.media?.length ?? 0;
+  const ownerLabel = formatOwnership(vehicle.ownershipCount);
+  const hubLocation = listing.branch?.name
+    ? `${listing.branch.name}${vehicle.city ? `, ${vehicle.city}` : ''}`
+    : vehicle.city || 'V MOTIV Hub';
+
+  const specParts = [
+    `${vehicle.odometerKm.toLocaleString('en-IN')} km`,
+    formatTitleCase(vehicle.fuelType),
+    formatTitleCase(vehicle.transmission),
+    ownerLabel,
+  ].filter(Boolean);
 
   return (
     <Pressable
@@ -35,6 +66,7 @@ export function VehicleCard({
         pressed && styles.pressed,
       ]}
     >
+      {/* ── Photo Header ── */}
       <View style={[styles.imageWrap, { backgroundColor: isDark ? c.surfaceSecondary : c.brandNavy }]}>
         {image ? (
           <Image
@@ -49,19 +81,23 @@ export function VehicleCard({
           </View>
         )}
 
-        {/* Verified or Hold Badge */}
+        <CaptionScrim height={72} />
+
+        {/* Top-left Certified / Hold Badge */}
         {listing.isHeld ? (
-          <View style={[styles.badge, styles.holdBadge]}>
-            <Text style={styles.holdBadgeText}>UNDER HOLD</Text>
+          <View style={[styles.topBadge, styles.holdBadge]}>
+            <Text style={styles.holdBadgeText}>RESERVED · ON HOLD</Text>
           </View>
         ) : (
-          <View style={styles.badge}>
-            <CheckCircle2 size={12} color={c.brandAccent} />
-            <Text style={[styles.badgeText, { color: c.brandAccent }]}>{INSPECTION_POINTS}-PT CERTIFIED</Text>
+          <View style={styles.topBadge}>
+            <ShieldCheck size={12} color={c.brandAccent} />
+            <Text style={[styles.topBadgeText, { color: c.brandAccent }]}>
+              ASSURED · {INSPECTION_POINTS}-PT
+            </Text>
           </View>
         )}
 
-        {/* Wishlist Button */}
+        {/* Top-right Wishlist Heart */}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={listing.isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
@@ -71,92 +107,129 @@ export function VehicleCard({
             event.stopPropagation();
             onSave();
           }}
-          style={({ pressed }) => [styles.saveBtn, pressed && styles.saveBtnPressed]}
+          style={({ pressed }) => [styles.heartBtn, pressed && styles.heartBtnPressed]}
         >
-          <Bookmark
+          <Heart
             size={18}
-            color={listing.isWishlisted ? c.brandAccent : '#FFFFFF'}
-            fill={listing.isWishlisted ? c.brandAccent : 'transparent'}
+            color={listing.isWishlisted ? '#F7B503' : '#FFFFFF'}
+            fill={listing.isWishlisted ? '#F7B503' : 'transparent'}
           />
         </Pressable>
 
-        {/* City Overlay */}
-        <View style={styles.cityPill}>
-          <MapPin size={11} color="#FFFFFF" />
-          <Text style={styles.cityPillText}>{vehicle.city || 'V MOTIV HUB'}</Text>
+        {/* Bottom Overlay: Hub Location + Photo Count */}
+        <View style={styles.bottomOverlayRow}>
+          <View style={styles.hubPill}>
+            <MapPin size={11} color="#F7B503" />
+            <Text numberOfLines={1} style={styles.hubPillText}>
+              {hubLocation}
+            </Text>
+          </View>
+          {photoCount > 1 ? (
+            <View style={styles.photoCountPill}>
+              <Camera size={11} color="#FFFFFF" />
+              <Text style={styles.photoCountText}>{photoCount}</Text>
+            </View>
+          ) : null}
         </View>
       </View>
 
+      {/* ── Editorial Body (Spinny-style Hierarchy) ── */}
       <View style={styles.body}>
         <View style={styles.headerRow}>
           <View style={styles.titleWrap}>
             <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={1}>
-              {vehicle.make} {vehicle.model}
+              {vehicle.manufacturingYear} {vehicle.make} {vehicle.model}
             </Text>
-            <Text style={[styles.subtitle, { color: c.textMuted }]} numberOfLines={1}>
-              {vehicle.manufacturingYear} · {vehicle.variant || 'Standard'}
+            <Text style={[styles.subtitle, { color: c.textSecondary }]} numberOfLines={1}>
+              {vehicle.variant || 'Standard'}
+              {vehicle.color ? ` · ${formatTitleCase(vehicle.color)}` : ''}
             </Text>
           </View>
-          <PriceBlock pricePaise={listing.pricePaise} originalPricePaise={listing.originalPricePaise} discountPercent={listing.discountPercent} />
+          <PriceBlock
+            pricePaise={listing.pricePaise}
+            originalPricePaise={listing.originalPricePaise}
+            discountPercent={listing.discountPercent}
+          />
         </View>
 
-        {/* Key Specs Chips with Icons */}
-        <View style={styles.chipsRow}>
+        {/* Dot-separated Spec Bar */}
+        <View style={[styles.specBar, { backgroundColor: c.surfaceSecondary, borderColor: c.border }]}>
+          <Text numberOfLines={1} style={[styles.specBarText, { color: c.textSecondary }]}>
+            {specParts.join('  •  ')}
+          </Text>
           {vehicle.registrationNumber ? (
-            <View style={[styles.chip, styles.plateChip, { borderColor: isDark ? 'rgba(247,181,3,0.45)' : 'rgba(11,37,69,0.3)', backgroundColor: isDark ? 'rgba(247,181,3,0.1)' : 'rgba(11,37,69,0.06)' }]}>
-              <Text style={[styles.plateChipText, { color: isDark ? c.brandAccent : c.brandNavy }]}>{vehicle.registrationNumber}</Text>
-            </View>
-          ) : null}
-          <View style={[styles.chip, { backgroundColor: c.surfaceSecondary, borderColor: c.border }]}>
-            <Gauge size={12} color={c.textMuted} />
-            <Text style={[styles.chipText, { color: c.textSecondary }]}>{vehicle.odometerKm.toLocaleString('en-IN')} km</Text>
-          </View>
-          <View style={[styles.chip, { backgroundColor: c.surfaceSecondary, borderColor: c.border }]}>
-            <Fuel size={12} color={c.textMuted} />
-            <Text style={[styles.chipText, { color: c.textSecondary }]}>{vehicle.fuelType}</Text>
-          </View>
-          <View style={[styles.chip, { backgroundColor: c.surfaceSecondary, borderColor: c.border }]}>
-            <Text style={[styles.chipText, { color: c.textSecondary }]}>{vehicle.transmission}</Text>
-          </View>
-          {vehicle.color ? (
-            <View style={[styles.chip, { backgroundColor: c.surfaceSecondary, borderColor: c.border }]}>
-              <Text style={[styles.chipText, { color: c.textSecondary }]}>{vehicle.color}</Text>
+            <View
+              style={[
+                styles.regTag,
+                {
+                  borderColor: isDark ? 'rgba(247,181,3,0.4)' : 'rgba(6,26,56,0.2)',
+                  backgroundColor: isDark ? 'rgba(247,181,3,0.1)' : '#FFFFFF',
+                },
+              ]}
+            >
+              <Text style={[styles.regTagText, { color: isDark ? c.brandAccent : c.brandNavy }]}>
+                {vehicle.registrationNumber}
+              </Text>
             </View>
           ) : null}
         </View>
 
-        {/* Action Button */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={hasTestDrive ? `Test drive requested for ${listing.title}. View in Activity.` : `Book a test drive for ${listing.title}`}
-          disabled={listing.isHeld}
-          onPress={(event) => {
-            if (listing.isHeld) return;
-            event.stopPropagation();
-            onBook();
-          }}
-          style={({ pressed }) => [
-            styles.bookBtn,
-            { backgroundColor: listing.isHeld ? 'rgba(255, 124, 134, 0.2)' : c.brandAccent },
-            listing.isHeld && { borderWidth: 1, borderColor: '#FF7C86' },
-            hasTestDrive && [styles.bookBtnRequested, { borderColor: c.brandAccent, backgroundColor: c.selected }],
-            pressed && !listing.isHeld && styles.bookBtnPressed,
-          ]}
-        >
-          {listing.isHeld ? (
-            <Text style={[styles.bookBtnText, { color: '#FF7C86', fontWeight: '700' }]}>Currently On Hold</Text>
-          ) : hasTestDrive ? (
-            <>
-              <CheckCircle2 size={16} color={c.brandAccent} />
-              <Text style={[styles.bookBtnRequestedText, { color: c.textPrimary }]}>Drive Requested · View Status</Text>
-            </>
-          ) : (
-            <>
-              <Calendar size={15} color={c.brandNavy} />
-              <Text style={[styles.bookBtnText, { color: c.brandNavy }]}>Book Test Drive</Text>
-            </>
-          )}
-        </Pressable>
+        {/* Divider + Assurance & Compact Action Row */}
+        <View style={[styles.footerRow, { borderTopColor: c.divider }]}>
+          <View style={styles.assuranceWrap}>
+            <CheckCircle2 size={14} color={listing.isHeld ? c.error : c.success} />
+            <Text numberOfLines={1} style={[styles.assuranceText, { color: c.textSecondary }]}>
+              {listing.isHeld ? 'Currently reserved' : 'Free hub test drive'}
+            </Text>
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              hasTestDrive
+                ? `Test drive requested for ${listing.title}. View in Activity.`
+                : `Book a test drive for ${listing.title}`
+            }
+            disabled={listing.isHeld}
+            onPress={(event) => {
+              if (listing.isHeld) return;
+              event.stopPropagation();
+              onBook();
+            }}
+            style={({ pressed }) => [
+              styles.ctaPill,
+              {
+                backgroundColor: listing.isHeld
+                  ? c.errorBackground
+                  : hasTestDrive
+                  ? c.selected
+                  : c.brandAccent,
+                borderColor: listing.isHeld
+                  ? c.error
+                  : hasTestDrive
+                  ? c.brandAccent
+                  : c.brandAccent,
+              },
+              pressed && !listing.isHeld && { opacity: 0.85 },
+            ]}
+          >
+            {listing.isHeld ? (
+              <Text style={[styles.ctaText, { color: c.error }]}>On Hold</Text>
+            ) : hasTestDrive ? (
+              <>
+                <CheckCircle2 size={14} color={isDark ? c.brandAccent : c.brandNavy} />
+                <Text style={[styles.ctaText, { color: isDark ? c.brandAccent : c.brandNavy }]}>
+                  Drive Booked
+                </Text>
+              </>
+            ) : (
+              <>
+                <Calendar size={14} color={c.brandNavy} />
+                <Text style={[styles.ctaText, { color: c.brandNavy }]}>Test Drive</Text>
+              </>
+            )}
+          </Pressable>
+        </View>
       </View>
     </Pressable>
   );
@@ -164,21 +237,21 @@ export function VehicleCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: radius.lg,
+    borderRadius: 20,
     borderWidth: 1,
     overflow: 'hidden',
-    shadowColor: '#000',
+    shadowColor: '#061A38',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
     elevation: 3,
   },
   pressed: {
-    opacity: 0.88,
+    opacity: 0.9,
     transform: [{ scale: 0.995 }],
   },
   imageWrap: {
-    height: 190,
+    height: 202,
     position: 'relative',
   },
   image: {
@@ -194,12 +267,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  badge: {
+  topBadge: {
     position: 'absolute',
     left: 12,
     top: 12,
-    backgroundColor: 'rgba(2, 11, 24, 0.82)',
-    borderColor: 'rgba(247, 181, 3, 0.5)',
+    backgroundColor: 'rgba(6, 26, 56, 0.88)',
+    borderColor: 'rgba(247, 181, 3, 0.45)',
     borderWidth: 1,
     borderRadius: radius.pill,
     paddingHorizontal: 10,
@@ -208,58 +281,82 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
   },
-  badgeText: {
-    fontSize: 10.5,
+  topBadgeText: {
+    fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
   },
   holdBadge: {
-    backgroundColor: '#FF7C86',
-    borderColor: '#FF7C86',
+    backgroundColor: 'rgba(220, 38, 38, 0.92)',
+    borderColor: 'rgba(255, 255, 255, 0.25)',
   },
   holdBadgeText: {
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '800',
-    color: '#061A38',
-    letterSpacing: 0.6,
+    color: '#FFFFFF',
+    letterSpacing: 0.5,
   },
-  cityPill: {
+  heartBtn: {
+    position: 'absolute',
+    right: 12,
+    top: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(6, 26, 56, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heartBtnPressed: {
+    transform: [{ scale: 0.92 }],
+  },
+  bottomOverlayRow: {
     position: 'absolute',
     left: 12,
-    bottom: 12,
-    backgroundColor: 'rgba(6, 26, 56, 0.85)',
-    borderRadius: radius.pill,
-    paddingHorizontal: 9,
+    right: 12,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  hubPill: {
+    flexShrink: 1,
+    backgroundColor: 'rgba(6, 26, 56, 0.82)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
     paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
-  cityPillText: {
-    color: '#CBD5E1',
+  hubPillText: {
+    color: '#F1F5F9',
     fontSize: 11,
     fontWeight: '700',
   },
-  saveBtn: {
-    position: 'absolute',
-    right: 12,
-    top: 12,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(2, 11, 24, 0.82)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+  photoCountPill: {
+    backgroundColor: 'rgba(6, 26, 56, 0.82)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 4,
   },
-  saveBtnPressed: {
-    backgroundColor: 'rgba(2, 11, 24, 0.95)',
-    transform: [{ scale: 0.94 }],
+  photoCountText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
   },
+
   body: {
-    padding: space.lg,
-    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingTop: 14,
+    paddingBottom: 14,
+    gap: 11,
   },
   headerRow: {
     flexDirection: 'row',
@@ -272,7 +369,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   title: {
-    fontSize: 17.5,
+    fontSize: 17,
     fontWeight: '800',
     letterSpacing: -0.2,
   },
@@ -280,62 +377,64 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '500',
   },
-  price: {
-    fontSize: 18,
-    fontWeight: '900',
-    letterSpacing: -0.3,
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-  },
-  chip: {
+
+  specBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    borderRadius: radius.sm,
+    justifyContent: 'space-between',
+    gap: 8,
     borderWidth: 1,
-    paddingVertical: 5,
-    paddingHorizontal: 9,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
-  plateChip: {
-    paddingHorizontal: 8,
-    borderWidth: 1.5,
-  },
-  plateChipText: {
-    fontSize: 11.5,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  chipText: {
+  specBarText: {
+    flex: 1,
     fontSize: 12,
     fontWeight: '600',
   },
-  bookBtn: {
-    minHeight: 44,
-    borderRadius: radius.md,
+  regTag: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  regTagText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+
+  footerRow: {
+    borderTopWidth: 1,
+    paddingTop: 10,
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  assuranceWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  assuranceText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  ctaPill: {
+    minHeight: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 13,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: space.xs,
+    gap: 6,
   },
-  bookBtnPressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.99 }],
-  },
-  bookBtnRequested: {
-    borderWidth: 1,
-  },
-  bookBtnRequestedText: {
-    fontSize: 13.5,
+  ctaText: {
+    fontSize: 13,
     fontWeight: '800',
-    letterSpacing: 0.1,
-  },
-  bookBtnText: {
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: 0.2,
   },
 });

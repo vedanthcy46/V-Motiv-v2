@@ -1051,16 +1051,16 @@ export function RentalBookingDetailsScreen({ route, navigation }: Props) {
           <View style={styles.cardHeader}>
             <PhoneCall size={18} color={colors.brandAccent} />
             <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
-              24/7 Roadside Assistance
+              Roadside Assistance &amp; Support
             </Text>
           </View>
           <Text style={[styles.cardSubtitle, { color: colors.textSecondary }]}>
-            In case of emergency, flat tyre, or mechanical breakdown, contact our dedicated fleet command centre.
+            In case of emergency, flat tyre, or mechanical breakdown, contact our support team in the app.
           </Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Call roadside assistance"
-            onPress={() => Alert.alert('Emergency Assistance', 'Connecting to 24/7 V MOTIV Fleet Support at 1800-VMOTIV-911')}
+            accessibilityLabel="Contact fleet support"
+            onPress={() => navigation.navigate('Support')}
             style={[
               styles.rsaButton,
               {
@@ -1076,7 +1076,7 @@ export function RentalBookingDetailsScreen({ route, navigation }: Props) {
                 { color: isDark ? colors.brandAccent : colors.brandNavy },
               ]}
             >
-              Call Emergency Helpline (1800-866-848)
+              Contact Fleet Support
             </Text>
           </Pressable>
         </View>

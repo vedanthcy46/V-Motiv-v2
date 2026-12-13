@@ -108,6 +108,8 @@ function errorMessage(error: unknown) {
     APPROVAL_VERSION_MISMATCH: 'This request was updated by another administrator. Please refresh.',
     APPROVAL_EXPIRED: 'This approval request has expired.',
     PRIVACY_REQUEST_NOT_FOUND: 'This privacy request is no longer available. Refresh the queue and try again.',
+    PRIVACY_DELETION_ALREADY_COMPLETED: 'This account deletion request has already been completed and is permanently locked.',
+    PRIVACY_REQUEST_ALREADY_FINALIZED: 'This privacy request has already been finalized and cannot be modified.',
     INVITATION_NOT_FOUND: 'This invitation no longer exists. Refresh the list.',
     INVITATION_NOT_ACTIVE: 'This invitation has already been accepted or closed. Refresh the list.',
     INVITATION_RESEND_TOO_SOON: 'An invitation email was just queued. Wait a minute before sending another.',
@@ -2826,7 +2828,7 @@ function SupportPage({ user, actor }: { user: User; actor: AdminActor }) {
                           <td><time>{new Date(pr.createdAt).toLocaleDateString()}</time></td>
                           <td>
                             <button className="text-button" onClick={() => setSelectedPrivacy(pr)}>
-                              Update
+                              {isPrivacyRequestFinalized(pr) ? 'View' : 'Update'}
                             </button>
                           </td>
                         </tr>
@@ -2874,9 +2876,24 @@ function formatPrivacyDetails(details: unknown): string {
   return 'Standard privacy request';
 }
 
+function isPrivacyRequestFinalized(pr: PrivacyRequest): boolean {
+  const detailsObj =
+    pr.details && typeof pr.details === 'object' && !Array.isArray(pr.details)
+      ? (pr.details as Record<string, unknown>)
+      : null;
+  const hasDeletionSummary = pr.requestType === 'ACCOUNT_DELETION' && Boolean(detailsObj?.deletionSummary);
+  return (
+    pr.status === 'COMPLETED' ||
+    pr.status === 'APPROVED' ||
+    pr.status === 'REJECTED' ||
+    hasDeletionSummary
+  );
+}
+
 function PrivacyRequestDialog({ user, request, onClose, onDone }: { user: User; request: PrivacyRequest; onClose: () => void; onDone: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const isDeletion = request.requestType === 'ACCOUNT_DELETION';
+  const isLocked = isPrivacyRequestFinalized(request);
   const [status, setStatus] = useState(request.status);
   const [resolution, setResolution] = useState(request.resolution || '');
   const [impact, setImpact] = useState<PrivacyDeletionImpact | null>(null);
@@ -2891,19 +2908,20 @@ function PrivacyRequestDialog({ user, request, onClose, onDone }: { user: User; 
   }, []);
 
   useEffect(() => {
-    if (!isDeletion) return;
+    if (!isDeletion || isLocked) return;
     let active = true;
     adminApi
       .privacyRequestImpact(user, request.id)
       .then((res) => { if (active) setImpact(res); })
       .catch((err) => { if (active) setImpactError(errorMessage(err)); });
     return () => { active = false; };
-  }, [user, request.id, isDeletion]);
+  }, [user, request.id, isDeletion, isLocked]);
 
-  const willExecuteDeletion = isDeletion && (status === 'APPROVED' || status === 'COMPLETED') && request.status !== 'COMPLETED';
+  const willExecuteDeletion = !isLocked && isDeletion && (status === 'APPROVED' || status === 'COMPLETED');
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isLocked) return;
     if ((status === 'APPROVED' || status === 'COMPLETED' || status === 'REJECTED') && !resolution.trim()) {
       setError('Record a resolution note before approving, completing, or rejecting this privacy request.');
       return;
@@ -2957,7 +2975,7 @@ function PrivacyRequestDialog({ user, request, onClose, onDone }: { user: User; 
             <time className="support-case-time">Submitted {new Date(request.createdAt).toLocaleString()}</time>
           </div>
 
-          {isDeletion && (
+          {!isLocked && isDeletion && (
             <div className="support-case-card privacy-impact-card">
               <strong className="privacy-impact-title">Deletion &amp; Retention Scope</strong>
               {impactError ? (
@@ -3005,52 +3023,81 @@ function PrivacyRequestDialog({ user, request, onClose, onDone }: { user: User; 
             </div>
           )}
 
-          <div className="support-action-box">
-            <label>
-              Request Status
-              <select value={status} onChange={e => setStatus(e.target.value)}>
-                <option value="REQUESTED">Requested</option>
-                <option value="PENDING">Pending</option>
-                <option value="PROCESSING">Processing</option>
-                {isDeletion ? (
-                  <option value="APPROVED">Approve & Execute Deletion</option>
-                ) : null}
-                <option value="COMPLETED">{isDeletion ? 'Completed (Execute Deletion)' : 'Completed'}</option>
-                <option value="REJECTED">Rejected</option>
-              </select>
-            </label>
-            <label>
-              Resolution Note {(status === 'APPROVED' || status === 'COMPLETED' || status === 'REJECTED') && <span aria-hidden="true">*</span>}
-              <textarea
-                name="resolution"
-                value={resolution}
-                onChange={e => setResolution(e.target.value)}
-                maxLength={1000}
-                required={status === 'APPROVED' || status === 'COMPLETED' || status === 'REJECTED'}
-                placeholder="Record verification steps and why this deletion/privacy request is approved, completed, or rejected."
-              />
-            </label>
-            {willExecuteDeletion && (
-              <label className="privacy-confirm-check">
-                <input
-                  type="checkbox"
-                  checked={confirmExecute}
-                  onChange={e => setConfirmExecute(e.target.checked)}
-                />
-                <span>Confirm permanent deletion/anonymization of profile, addresses, saved items, push tokens &amp; active Connect QR stickers.</span>
+          {isLocked ? (
+            <div className="support-action-box">
+              <div className="alert" style={{ background: 'var(--color-base-100)', borderColor: 'var(--border)' }}>
+                <strong>
+                  {request.status === 'REJECTED'
+                    ? 'Request Rejected & Locked'
+                    : 'Request Completed & Permanently Locked'}
+                </strong>
+                <small style={{ display: 'block', marginTop: '0.25rem', color: 'var(--muted)' }}>
+                  {request.status === 'REJECTED'
+                    ? 'This privacy request has already been rejected. Status options and edits are disabled.'
+                    : 'This privacy request has already been executed/completed. No further status updates or actions are permitted.'}
+                </small>
+              </div>
+              {request.resolution ? (
+                <div>
+                  <small style={{ display: 'block', fontWeight: 600, color: 'var(--muted)', marginBottom: '0.35rem' }}>Recorded Resolution Note</small>
+                  <p className="support-case-body" style={{ margin: 0 }}>{request.resolution}</p>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="support-action-box">
+              <label>
+                Request Status
+                <select value={status} onChange={e => setStatus(e.target.value)}>
+                  <option value="REQUESTED">Requested</option>
+                  <option value="PENDING">Pending</option>
+                  <option value="PROCESSING">Processing</option>
+                  {isDeletion ? (
+                    <option value="APPROVED">Approve & Execute Deletion</option>
+                  ) : null}
+                  <option value="COMPLETED">{isDeletion ? 'Completed (Execute Deletion)' : 'Completed'}</option>
+                  <option value="REJECTED">Rejected</option>
+                </select>
               </label>
-            )}
-          </div>
+              <label>
+                Resolution Note {(status === 'APPROVED' || status === 'COMPLETED' || status === 'REJECTED') && <span aria-hidden="true">*</span>}
+                <textarea
+                  name="resolution"
+                  value={resolution}
+                  onChange={e => setResolution(e.target.value)}
+                  maxLength={1000}
+                  required={status === 'APPROVED' || status === 'COMPLETED' || status === 'REJECTED'}
+                  placeholder="Record verification steps and why this deletion/privacy request is approved, completed, or rejected."
+                />
+              </label>
+              {willExecuteDeletion && (
+                <label className="privacy-confirm-check">
+                  <input
+                    type="checkbox"
+                    checked={confirmExecute}
+                    onChange={e => setConfirmExecute(e.target.checked)}
+                  />
+                  <span>Confirm permanent deletion/anonymization of profile, addresses, saved items, push tokens &amp; active Connect QR stickers.</span>
+                </label>
+              )}
+            </div>
+          )}
 
           <footer className="support-dialog-footer">
-            <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-            <button
-              className="button primary"
-              disabled={busy || (willExecuteDeletion && Boolean(impact && !impact.canApproveDeletion))}
-              style={willExecuteDeletion ? { background: 'var(--color-error)', borderColor: 'var(--color-error)', color: 'var(--color-error-content)' } : undefined}
-            >
-              {busy ? 'Saving…' : willExecuteDeletion ? 'Approve & Delete Data' : 'Save Resolution'}
-            </button>
+            {isLocked ? (
+              <button type="button" className="button secondary" onClick={onClose}>Close</button>
+            ) : (
+              <>
+                <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
+                <button
+                  className="button primary"
+                  disabled={busy || (willExecuteDeletion && Boolean(impact && !impact.canApproveDeletion))}
+                  style={willExecuteDeletion ? { background: 'var(--color-error)', borderColor: 'var(--color-error)', color: 'var(--color-error-content)' } : undefined}
+                >
+                  {busy ? 'Saving…' : willExecuteDeletion ? 'Approve & Delete Data' : 'Save Resolution'}
+                </button>
+              </>
+            )}
           </footer>
         </form>
       </div>

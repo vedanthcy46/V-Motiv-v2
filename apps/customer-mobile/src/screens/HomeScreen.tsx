@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,15 +15,29 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import {
+  Activity,
+  AlertTriangle,
   ArrowRight,
   Bell,
   CarFront,
+  CheckCircle2,
+  ChevronRight,
+  CircleDot,
   Clock,
+  Cpu,
+  Disc,
+  HelpCircle,
   KeyRound,
+  MapPin,
   Menu,
   Recycle,
+  Shield,
+  ShieldCheck,
   Tag,
+  Truck,
+  Wind,
   Wrench,
+  Zap,
   type LucideIcon,
 } from 'lucide-react-native';
 import { useSidebar } from '../components/AppSidebar';
@@ -32,20 +46,22 @@ import { HomeBanners } from '../components/HomeBanners';
 import { HubMedia } from '../components/HubMedia';
 import { useTabBarScroll } from '../components/TabBarVisibility';
 import { PriceBlock } from '../components/PriceBlock';
-import { openAppLink } from '../services/notifications';
 import { NotificationsModal } from '../components/NotificationsModal';
 import { comingSoonMessage, isFeatureOpen } from '../constants/features';
+import { INSPECTION_POINT, INSPECTION_POINTS } from '../constants/inspection';
 import { CustomerButton } from '../components/customer-ui';
 import { customer } from '../services/customer';
 import { describeAge } from '../services/inventory-offline';
-import { destinationForItem, destinationForScreen, type Destination, type HomeItem, type ScreenName } from '../services/home-content';
+import { destinationForItem, destinationForScreen, type Destination, type ScreenName } from '../services/home-content';
+import { fetchServiceCategories, type ServiceIssueCategory } from '../services/service-api';
 import { readSellDraft, sellDraftKey } from '../services/sell-draft';
 import {
-  fetchUserNotifications,
   clearAllNotifications,
   dismissNotification,
+  fetchUserNotifications,
   markAllNotificationsRead,
   markNotificationRead,
+  openAppLink,
   type InAppNotification,
 } from '../services/notifications';
 import { useAuth } from '../auth/AuthProvider';
@@ -57,27 +73,76 @@ import { formatPrice } from '../format';
 import type { Tabs } from '../navigation/types';
 import type { VehicleSummary } from '../types';
 
-/**
- * Service is the main thing people come for, so it gets a full-width card of its own. The other four are equal tiles in one row below it, each
- * with a one-word label (the full name is read out by screen readers) so a label can never be cut off on a small phone.
- */
-const SERVICE_ACTION: { screen: ScreenName; title: string; hint: string; Icon: LucideIcon } = { screen: 'SERVICE', title: 'Car Service', hint: 'Book repairs and maintenance', Icon: Wrench };
-const OTHER_ACTIONS: Array<{ screen: ScreenName; label: string; full: string; Icon: LucideIcon; feature?: 'rental' }> = [
-  { screen: 'BUY', label: 'Buy', full: 'Buy a car', Icon: CarFront },
-  { screen: 'SELL', label: 'Sell', full: 'Sell a car', Icon: Tag },
-  { screen: 'RENTAL', label: 'Rent', full: 'Rent a car', Icon: KeyRound, feature: 'rental' },
-  { screen: 'SCRAP', label: 'Scrap', full: 'Scrap a car', Icon: Recycle },
+const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  REGULAR_SERVICE: Wrench,
+  AC_SERVICE: Wind,
+  BATTERY_STARTING: Zap,
+  BRAKE_ISSUE: Disc,
+  TYRES_WHEELS: CircleDot,
+  NOISE_VIBRATION: Activity,
+  ENGINE_OVERHEATING: AlertTriangle,
+  ELECTRICAL_ISSUE: Cpu,
+  BODY_PAINT: Shield,
+  OTHER_PROBLEM: HelpCircle,
+};
+
+const FALLBACK_SERVICES: Array<{
+  categoryKey: string;
+  title: string;
+  description: string;
+  fixedPackageAvailable: boolean;
+  packagePricePaise?: string | null;
+}> = [
+  {
+    categoryKey: 'REGULAR_SERVICE',
+    title: 'Periodic Service',
+    description: 'Engine oil, filters & multi-system hub checkup.',
+    fixedPackageAvailable: false,
+  },
+  {
+    categoryKey: 'AC_SERVICE',
+    title: 'AC & Cooling',
+    description: 'Gas refill, coil cleaning & cabin airflow diagnosis.',
+    fixedPackageAvailable: false,
+  },
+  {
+    categoryKey: 'BRAKE_ISSUE',
+    title: 'Brakes & Suspension',
+    description: 'Pad replacement, rotor check & ride stability test.',
+    fixedPackageAvailable: false,
+  },
+  {
+    categoryKey: 'BATTERY_STARTING',
+    title: 'Battery & Electricals',
+    description: 'Cranking health check, alternator & fault scan.',
+    fixedPackageAvailable: false,
+  },
+];
+
+const SECONDARY_ACTIONS: Array<{
+  screen: ScreenName;
+  title: string;
+  subtitle: string;
+  full: string;
+  Icon: LucideIcon;
+  feature?: 'rental';
+}> = [
+  { screen: 'BUY', title: 'Buy Certified', subtitle: `${INSPECTION_POINT} inspected`, full: 'Buy a car', Icon: CarFront },
+  { screen: 'SELL', title: 'Sell Your Car', subtitle: 'Instant valuation', full: 'Sell a car', Icon: Tag },
+  { screen: 'RENTAL', title: 'Rent a Car', subtitle: 'Self-drive fleet', full: 'Rent a car', Icon: KeyRound, feature: 'rental' },
+  { screen: 'SCRAP', title: 'Scrap Vehicle', subtitle: 'Authorized EOL', full: 'Scrap a car', Icon: Recycle },
 ];
 
 export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
   const tabBottomPadding = useTabScreenBottomPadding();
-  const tabBarScroll = useTabBarScroll(); // hides the bottom tab bar while scrolling down, shows it on the way up
+  const tabBarScroll = useTabBarScroll();
   const { state, profile } = useAuth();
   const { openSidebar } = useSidebar();
   const { theme, isDark } = useAppTheme();
   const c = theme.colors;
 
   const [cars, setCars] = useState<VehicleSummary[]>([]);
+  const [serviceCategories, setServiceCategories] = useState<ServiceIssueCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [offlineSince, setOfflineSince] = useState<number | null>(null);
@@ -86,9 +151,7 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
   const [unread, setUnread] = useState(0);
   const root = navigation.getParent();
-  // Banners and hub media managed by Operations. Empty until something is published, in which case those sections are simply not shown.
   const home = useHomeContent(profile?.preferredCity?.trim() ?? '');
-  // Now and then, politely, asks signed-in people to rate the app (rules in services/rating-prompt.ts).
   useRatingPrompt(state === 'signed-in');
 
   useFocusEffect(
@@ -113,6 +176,12 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
         .finally(() => {
           if (active) setLoading(false);
         });
+
+      fetchServiceCategories()
+        .then((cats) => {
+          if (active && Array.isArray(cats)) setServiceCategories(cats);
+        })
+        .catch(() => {});
 
       readSellDraft(sellDraftKey(profile?.id))
         .then((value) => {
@@ -139,9 +208,13 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
     setLoading(true);
     setError('');
     try {
-      const result = await customer.inventory({ limit: 4, sort: 'newest' });
+      const [result, cats] = await Promise.all([
+        customer.inventory({ limit: 4, sort: 'newest' }),
+        fetchServiceCategories().catch(() => null),
+      ]);
       setCars(result.items);
       setOfflineSince(result.fromCache ? result.syncedAt ?? 0 : null);
+      if (Array.isArray(cats)) setServiceCategories(cats);
     } catch {
       setError('Could not load cars. Please try again.');
     } finally {
@@ -151,8 +224,7 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
 
   const ctx = { signedIn: state === 'signed-in', rentalOpen: isFeatureOpen('rental') };
 
-  /** Carries out a tap from the quick actions or a banner. Where each one leads is decided in services/home-content.ts. */
-  const go = (destination: Destination) => {
+  const go = (destination: Destination, serviceCategoryKey?: string) => {
     const navigator = root as unknown as { navigate: (name: string, params?: unknown) => void } | undefined;
     switch (destination.type) {
       case 'signin':
@@ -162,7 +234,11 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
         navigation.navigate(destination.name);
         return;
       case 'root':
-        navigator?.navigate(destination.name);
+        if (destination.name === 'ServiceHome' && serviceCategoryKey) {
+          navigator?.navigate('ServiceHome', { preselectedCategoryKey: serviceCategoryKey });
+        } else {
+          navigator?.navigate(destination.name);
+        }
         return;
       case 'vehicle':
         navigator?.navigate('Vehicle', { listingId: destination.listingId });
@@ -180,9 +256,33 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
     }
   };
 
+  const displayedServices = useMemo(() => {
+    const source = serviceCategories.length > 0 ? serviceCategories : FALLBACK_SERVICES;
+    return source.slice(0, 4);
+  }, [serviceCategories]);
+
+  const serviceRows = useMemo(() => {
+    const rows: Array<typeof displayedServices> = [];
+    for (let i = 0; i < displayedServices.length; i += 2) {
+      rows.push(displayedServices.slice(i, i + 2));
+    }
+    return rows;
+  }, [displayedServices]);
+
+  const secondaryRows = useMemo(() => {
+    const rows: Array<typeof SECONDARY_ACTIONS> = [];
+    for (let i = 0; i < SECONDARY_ACTIONS.length; i += 2) {
+      rows.push(SECONDARY_ACTIONS.slice(i, i + 2));
+    }
+    return rows;
+  }, []);
+
   const greeting = profile?.displayName
-    ? `Hi, ${profile.displayName.split(' ')[0]} 👋`
+    ? `Hi, ${profile.displayName.split(' ')[0]}`
     : 'Welcome to V MOTIV';
+  const citySubtitle = profile?.preferredCity?.trim()
+    ? `${profile.preferredCity.trim()} · Hub & Doorstep Car Care`
+    : 'Hub Servicing, Repairs & Certified Cars';
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: c.background }]} edges={['top', 'left', 'right']}>
@@ -192,14 +292,14 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} tintColor={c.brandAccent} />}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Top bar ── */}
+        {/* ── Top Bar ── */}
         <View style={[styles.topBar, { backgroundColor: c.surface, borderColor: c.border }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={styles.topBarLeft}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Open navigation menu"
               onPress={openSidebar}
-              style={({ pressed }) => [{ padding: 4, marginLeft: -4, borderRadius: 8 }, pressed && { opacity: 0.6 }]}
+              style={({ pressed }) => [styles.menuBtn, pressed && { opacity: 0.6 }]}
             >
               <Menu size={22} color={isDark ? '#F7B503' : c.textPrimary} />
             </Pressable>
@@ -208,12 +308,10 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Notifications${unread > 0 ? `, ${unread} unread` : ''}`}
-            onPress={() =>
-              state === 'signed-in' ? setNotificationsOpen(true) : navigation.navigate('Account')
-            }
+            onPress={() => (state === 'signed-in' ? setNotificationsOpen(true) : navigation.navigate('Account'))}
             style={({ pressed }) => [styles.bellBtn, pressed && { opacity: 0.6 }]}
           >
-            <Bell size={24} color={isDark ? '#FFFFFF' : c.textPrimary} />
+            <Bell size={22} color={isDark ? '#FFFFFF' : c.textPrimary} />
             {unread > 0 && (
               <View style={[styles.badge, { backgroundColor: c.brandAccent }]}>
                 <Text style={[styles.badgeText, { color: c.brandNavy }]}>{unread > 9 ? '9+' : unread}</Text>
@@ -222,153 +320,406 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
           </Pressable>
         </View>
 
-        <Text accessibilityRole="header" style={[styles.greetText, { color: c.textPrimary }]}>{greeting}</Text>
+        {/* ── Greeting & Garage Shortcut ── */}
+        <View style={styles.greetRow}>
+          <View style={styles.greetCopy}>
+            <Text accessibilityRole="header" style={[styles.greetText, { color: c.textPrimary }]}>
+              {greeting}
+            </Text>
+            <Text numberOfLines={1} style={[styles.greetSub, { color: c.textSecondary }]}>
+              {citySubtitle}
+            </Text>
+          </View>
+          {state === 'signed-in' ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open My Garage"
+              onPress={() => navigation.navigate('Garage')}
+              style={({ pressed }) => [
+                styles.garagePill,
+                { backgroundColor: c.surface, borderColor: c.border },
+                pressed && { opacity: 0.8 },
+              ]}
+            >
+              <CarFront size={15} color={isDark ? c.brandAccent : c.brandNavy} />
+              <Text style={[styles.garagePillText, { color: c.textPrimary }]}>Garage</Text>
+            </Pressable>
+          ) : null}
+        </View>
 
-        {/* ── Promotional banners (managed by Operations) ── */}
+        {/* ── Promotional Banners (First section after greeting) ── */}
         <HomeBanners items={home.banners} onOpen={(item) => go(destinationForItem(item, ctx))} />
 
-        {/* ── What would you like to do: Service is the main card, then one row of four ── */}
-        <View style={{ gap: 12 }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${SERVICE_ACTION.title}. ${SERVICE_ACTION.hint}`}
-            onPress={() => go(destinationForScreen(SERVICE_ACTION.screen, ctx))}
-            style={({ pressed }) => [styles.serviceCard, { backgroundColor: c.brandAccent }, pressed && { opacity: 0.92 }]}
-          >
-            <View style={[styles.serviceIcon, { backgroundColor: c.brandNavy }]}>
-              <SERVICE_ACTION.Icon size={28} color={c.brandAccent} accessibilityElementsHidden />
+        {/* ── Flagship Hero Card: Car Service (Primary Business) ── */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Car Service. Book certified doorstep pickup, workshop diagnostics, and hub servicing."
+          onPress={() => go(destinationForScreen('SERVICE', ctx))}
+          style={({ pressed }) => [
+            styles.heroCard,
+            {
+              backgroundColor: c.surface,
+              borderColor: c.brandAccent,
+              shadowColor: isDark ? '#000000' : '#061A38',
+            },
+            pressed && { opacity: 0.94 },
+          ]}
+        >
+          <View style={styles.heroHeaderRow}>
+            <View
+              style={[
+                styles.heroBadge,
+                {
+                  backgroundColor: isDark ? 'rgba(247, 181, 3, 0.16)' : '#FFF5D6',
+                  borderColor: isDark ? 'rgba(247, 181, 3, 0.35)' : '#FDE68A',
+                },
+              ]}
+            >
+              <Wrench size={12} color={isDark ? c.brandAccent : c.brandNavy} />
+              <Text style={[styles.heroBadgeText, { color: isDark ? c.brandAccent : c.brandNavy }]}>
+                PRIMARY SERVICE · HUB &amp; DOORSTEP
+              </Text>
             </View>
-            <View style={styles.serviceText}>
-              <Text style={[styles.serviceTitle, { color: c.brandNavy }]}>{SERVICE_ACTION.title}</Text>
-              <Text numberOfLines={2} style={[styles.serviceHint, { color: c.brandNavy }]}>{SERVICE_ACTION.hint}</Text>
+            <View
+              style={[
+                styles.heroIconWrap,
+                { backgroundColor: isDark ? 'rgba(247, 181, 3, 0.14)' : '#FFF5D6' },
+              ]}
+            >
+              <Wrench size={20} color={isDark ? c.brandAccent : c.brandNavy} />
             </View>
-            <View style={[styles.serviceArrow, { backgroundColor: c.brandNavy }]}>
-              <ArrowRight size={18} color={c.brandAccent} accessibilityElementsHidden />
-            </View>
-          </Pressable>
+          </View>
 
-          <View style={styles.tileRow}>
-            {OTHER_ACTIONS.map(({ screen, label, full, Icon, feature }) => {
-              const soon = feature ? !isFeatureOpen(feature) : false;
-              return (
-                <Pressable
-                  key={screen}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${full}${soon ? ', coming soon' : ''}`}
-                  onPress={() => go(destinationForScreen(screen, ctx))}
-                  style={({ pressed }) => [styles.tile, { backgroundColor: c.surface, borderColor: c.border }, pressed && { opacity: 0.8 }]}
-                >
-                  <View style={[styles.tileIcon, { backgroundColor: isDark ? 'rgba(247,181,3,0.16)' : '#FFF5D6', opacity: soon ? 0.6 : 1 }]}>
-                    <Icon size={24} color={isDark ? c.brandAccent : c.brandNavy} accessibilityElementsHidden />
-                  </View>
-                  <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={[styles.tileLabel, { color: c.textPrimary }]}>{label}</Text>
-                  {soon ? <View style={[styles.soon, { backgroundColor: c.brandAccent }]}><Text style={[styles.soonText, { color: c.brandNavy }]}>SOON</Text></View> : null}
-                </Pressable>
-              );
-            })}
+          <View style={styles.heroBody}>
+            <Text style={[styles.heroTitle, { color: c.textPrimary }]}>Certified Car Service &amp; Care</Text>
+            <Text style={[styles.heroSubtitle, { color: c.textSecondary }]}>
+              Doorstep pickup &amp; return, digital workshop diagnostics, upfront estimates, and hub quality checks.
+            </Text>
+          </View>
+
+          <View style={styles.heroPerksRow}>
+            <View style={[styles.heroPerkPill, { backgroundColor: c.surfaceSecondary, borderColor: c.border }]}>
+              <Truck size={13} color={isDark ? c.brandAccent : c.brandNavy} />
+              <Text style={[styles.heroPerkText, { color: c.textPrimary }]}>Pickup &amp; Return</Text>
+            </View>
+            <View style={[styles.heroPerkPill, { backgroundColor: c.surfaceSecondary, borderColor: c.border }]}>
+              <CheckCircle2 size={13} color={isDark ? c.brandAccent : c.brandNavy} />
+              <Text style={[styles.heroPerkText, { color: c.textPrimary }]}>Upfront Estimate</Text>
+            </View>
+            <View style={[styles.heroPerkPill, { backgroundColor: c.surfaceSecondary, borderColor: c.border }]}>
+              <ShieldCheck size={13} color={isDark ? c.brandAccent : c.brandNavy} />
+              <Text style={[styles.heroPerkText, { color: c.textPrimary }]}>Hub QC</Text>
+            </View>
+          </View>
+
+          <View style={[styles.heroCta, { backgroundColor: c.brandAccent }]}>
+            <Text style={[styles.heroCtaText, { color: c.brandNavy }]}>Book Car Service</Text>
+            <ArrowRight size={18} color={c.brandNavy} />
+          </View>
+        </Pressable>
+
+        {/* ── Popular Car Services (2x2 Grid) ── */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeader}>
+            <View>
+              <Text accessibilityRole="header" style={[styles.sectionTitle, { color: c.textPrimary }]}>
+                Car Service Categories
+              </Text>
+              <Text style={[styles.sectionSub, { color: c.textSecondary }]}>
+                Pick a service package or workshop inspection
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="View all car services"
+              onPress={() => go(destinationForScreen('SERVICE', ctx))}
+              style={({ pressed }) => [styles.sectionLinkWrap, pressed && { opacity: 0.7 }]}
+            >
+              <Text style={[styles.sectionLink, { color: isDark ? c.brandAccent : c.brandNavy }]}>All services</Text>
+              <ChevronRight size={15} color={isDark ? c.brandAccent : c.brandNavy} />
+            </Pressable>
+          </View>
+
+          <View style={styles.gridWrap}>
+            {serviceRows.map((row, rowIndex) => (
+              <View key={`srv-row-${rowIndex}`} style={styles.gridRow}>
+                {row.map((cat) => {
+                  const Icon = CATEGORY_ICONS[cat.categoryKey] || Wrench;
+                  const fixedPrice = cat.fixedPackageAvailable && cat.packagePricePaise ? formatPrice(cat.packagePricePaise) : null;
+                  return (
+                    <Pressable
+                      key={cat.categoryKey}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${cat.title}. ${cat.description}`}
+                      onPress={() => go(destinationForScreen('SERVICE', ctx), cat.categoryKey)}
+                      style={({ pressed }) => [
+                        styles.serviceCatCard,
+                        { backgroundColor: c.surface, borderColor: c.border },
+                        pressed && { opacity: 0.86 },
+                      ]}
+                    >
+                      <View style={styles.serviceCatTop}>
+                        <View
+                          style={[
+                            styles.serviceCatIcon,
+                            { backgroundColor: isDark ? 'rgba(247,181,3,0.14)' : '#FFF5D6' },
+                          ]}
+                        >
+                          <Icon size={20} color={isDark ? c.brandAccent : c.brandNavy} />
+                        </View>
+                        <View
+                          style={[
+                            styles.serviceCatTag,
+                            {
+                              backgroundColor: fixedPrice
+                                ? c.successBackground
+                                : isDark
+                                ? 'rgba(255,255,255,0.06)'
+                                : c.surfaceSecondary,
+                            },
+                          ]}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.serviceCatTagText,
+                              { color: fixedPrice ? c.success : c.textSecondary },
+                            ]}
+                          >
+                            {fixedPrice ? `From ${fixedPrice}` : 'Hub Estimate'}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text numberOfLines={2} style={[styles.serviceCatTitle, { color: c.textPrimary }]}>
+                        {cat.title}
+                      </Text>
+                      <Text numberOfLines={2} style={[styles.serviceCatDesc, { color: c.textSecondary }]}>
+                        {cat.description}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                {row.length === 1 ? <View style={{ flex: 1 }} /> : null}
+              </View>
+            ))}
           </View>
         </View>
 
-        {/* ── Draft resume ── */}
+        {/* ── Other V MOTIV Offerings (2x2 Card Grid) ── */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeader}>
+            <View>
+              <Text accessibilityRole="header" style={[styles.sectionTitle, { color: c.textPrimary }]}>
+                Buy, Sell, Rent &amp; Scrap
+              </Text>
+              <Text style={[styles.sectionSub, { color: c.textSecondary }]}>
+                Complete vehicle lifecycle with V MOTIV
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.gridWrap}>
+            {secondaryRows.map((row, rowIndex) => (
+              <View key={`sec-row-${rowIndex}`} style={styles.gridRow}>
+                {row.map(({ screen, title, subtitle, full, Icon, feature }) => {
+                  const soon = feature ? !isFeatureOpen(feature) : false;
+                  return (
+                    <Pressable
+                      key={screen}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${full}${soon ? ', coming soon' : ''}`}
+                      onPress={() => go(destinationForScreen(screen, ctx))}
+                      style={({ pressed }) => [
+                        styles.actionCard,
+                        { backgroundColor: c.surface, borderColor: c.border },
+                        pressed && { opacity: 0.86 },
+                      ]}
+                    >
+                      <View style={styles.actionCardTop}>
+                        <View
+                          style={[
+                            styles.actionCardIcon,
+                            {
+                              backgroundColor: isDark ? 'rgba(247,181,3,0.14)' : '#FFF5D6',
+                              opacity: soon ? 0.65 : 1,
+                            },
+                          ]}
+                        >
+                          <Icon size={20} color={isDark ? c.brandAccent : c.brandNavy} />
+                        </View>
+                        {soon ? (
+                          <View style={[styles.soonBadge, { backgroundColor: c.brandAccent }]}>
+                            <Text style={[styles.soonText, { color: c.brandNavy }]}>SOON</Text>
+                          </View>
+                        ) : (
+                          <ChevronRight size={17} color={c.textMuted} />
+                        )}
+                      </View>
+                      <Text numberOfLines={1} style={[styles.actionCardTitle, { color: c.textPrimary }]}>
+                        {title}
+                      </Text>
+                      <Text numberOfLines={1} style={[styles.actionCardSub, { color: c.textSecondary }]}>
+                        {subtitle}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        </View>
+
+        {/* ── Sell Form Draft Resume ── */}
         {draft && (
           <View style={[styles.draftCard, { backgroundColor: c.surface, borderColor: c.brandAccent }]}>
             <View style={styles.draftLeft}>
-              <Clock size={20} color={c.brandAccent} accessibilityElementsHidden />
+              <View style={[styles.draftIconWrap, { backgroundColor: isDark ? 'rgba(247,181,3,0.14)' : '#FFF5D6' }]}>
+                <Clock size={18} color={isDark ? c.brandAccent : c.brandNavy} />
+              </View>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.draftTitle, { color: c.textPrimary }]}>Your sell form is saved</Text>
-                <Text style={[styles.draftBody, { color: c.textSecondary }]}>Continue from where you left off.</Text>
+                <Text style={[styles.draftTitle, { color: c.textPrimary }]}>Saved sell evaluation</Text>
+                <Text style={[styles.draftBody, { color: c.textSecondary }]}>Pick up where you left off.</Text>
               </View>
             </View>
-            <CustomerButton title="Resume" onPress={() => go(destinationForScreen('SELL', ctx))} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Resume saved sell form"
+              onPress={() => go(destinationForScreen('SELL', ctx))}
+              style={({ pressed }) => [
+                styles.draftCta,
+                { backgroundColor: c.brandAccent },
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <Text style={[styles.draftCtaText, { color: c.brandNavy }]}>Resume</Text>
+            </Pressable>
           </View>
         )}
 
-        {/* ── Hub photos and videos (managed by Operations) ── */}
+        {/* ── Hub Photos & Videos (managed by Operations) ── */}
         <HubMedia videos={home.hubVideos} photos={home.hubPhotos} />
 
-        {/* ── Recently listed ── */}
-        <View style={styles.sectionHeader}>
-          <Text accessibilityRole="header" style={[styles.sectionTitle, { color: c.textPrimary }]}>
-            Recently listed
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Explore all cars"
-            onPress={() => navigation.navigate('Explore')}
-          >
-            <Text style={[styles.sectionLink, { color: c.textPrimary }]}>See all</Text>
-          </Pressable>
-        </View>
-
-        {loading && <ActivityIndicator accessibilityLabel="Loading cars" color={c.brandAccent} style={{ marginVertical: 12 }} />}
-
-        {offlineSince !== null ? (
-          <Text accessibilityRole="alert" style={[styles.emptyText, { color: c.textMuted }]}>
-            You're offline - showing saved cars (updated {describeAge(offlineSince)}).
-          </Text>
-        ) : null}
-
-        {error ? (
-          <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
-            <Text accessibilityRole="alert" style={[styles.cardBody, { color: c.error }]}>
-              {error}
-            </Text>
-            <CustomerButton secondary title="Try again" onPress={() => void refresh()} />
-          </View>
-        ) : null}
-
-        {!loading && !error && cars.length === 0 && (
-          <Text style={[styles.emptyText, { color: c.textMuted }]}>No cars published right now. Check back soon.</Text>
-        )}
-
-        {cars.map((car) => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`View ${car.title}, priced at ${formatPrice(car.pricePaise)}`}
-            key={car.id}
-            onPress={() => root?.navigate('Vehicle', { listingId: car.id })}
-            style={({ pressed }) => [
-              styles.vehicleCard,
-              { backgroundColor: c.surface, borderColor: c.border },
-              pressed && { opacity: 0.82 },
-            ]}
-          >
-            {car.media[0]?.url ? (
-              <Image
-                source={{ uri: car.media[0].url }}
-                accessibilityLabel={car.title}
-                style={styles.vehicleImage}
-              />
-            ) : (
-              <View style={[styles.vehicleImagePlaceholder, { backgroundColor: c.surfaceSecondary }]}>
-                <CarFront size={40} color={c.textMuted} accessibilityElementsHidden />
-                <Text style={[styles.vehicleImagePlaceholderText, { color: c.textMuted }]}>No photo</Text>
-              </View>
-            )}
-            <View style={styles.vehicleInfo}>
-              <Text style={[styles.vehicleTitle, { color: c.textPrimary }]}>
-                {car.vehicle.make} {car.vehicle.model}
+        {/* ── Recently Listed Certified Cars ── */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeader}>
+            <View>
+              <Text accessibilityRole="header" style={[styles.sectionTitle, { color: c.textPrimary }]}>
+                Certified Pre-Owned Cars
               </Text>
-              <Text style={[styles.vehicleMeta, { color: c.textSecondary }]}>
-                {car.vehicle.manufacturingYear}
-                {car.vehicle.variant ? ` · ${car.vehicle.variant}` : ''}
+              <Text style={[styles.sectionSub, { color: c.textSecondary }]}>
+                {INSPECTION_POINT} inspected vehicles ready to drive
               </Text>
-              <Text style={[styles.vehicleSpec, { color: c.textMuted }]}>
-                {car.vehicle.odometerKm.toLocaleString('en-IN')} km · {car.vehicle.fuelType} ·{' '}
-                {car.vehicle.transmission}
-              </Text>
-              <PriceBlock align="left" pricePaise={car.pricePaise} originalPricePaise={car.originalPricePaise} discountPercent={car.discountPercent} />
             </View>
-          </Pressable>
-        ))}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Explore all cars"
+              onPress={() => navigation.navigate('Explore')}
+              style={({ pressed }) => [styles.sectionLinkWrap, pressed && { opacity: 0.7 }]}
+            >
+              <Text style={[styles.sectionLink, { color: isDark ? c.brandAccent : c.brandNavy }]}>See all</Text>
+              <ChevronRight size={15} color={isDark ? c.brandAccent : c.brandNavy} />
+            </Pressable>
+          </View>
 
-        {!loading && cars.length > 0 && (
-          <CustomerButton
-            secondary
-            title="Explore all cars"
-            onPress={() => navigation.navigate('Explore')}
-          />
-        )}
+          {loading && <ActivityIndicator accessibilityLabel="Loading cars" color={c.brandAccent} style={{ marginVertical: 12 }} />}
+
+          {offlineSince !== null ? (
+            <Text accessibilityRole="alert" style={[styles.emptyText, { color: c.textMuted }]}>
+              You're offline - showing saved cars (updated {describeAge(offlineSince)}).
+            </Text>
+          ) : null}
+
+          {error ? (
+            <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
+              <Text accessibilityRole="alert" style={[styles.cardBody, { color: c.error }]}>
+                {error}
+              </Text>
+              <CustomerButton secondary title="Try again" onPress={() => void refresh()} />
+            </View>
+          ) : null}
+
+          {!loading && !error && cars.length === 0 && (
+            <Text style={[styles.emptyText, { color: c.textMuted }]}>No cars published right now. Check back soon.</Text>
+          )}
+
+          {cars.map((car) => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View ${car.title}, priced at ${formatPrice(car.pricePaise)}`}
+              key={car.id}
+              onPress={() => root?.navigate('Vehicle', { listingId: car.id })}
+              style={({ pressed }) => [
+                styles.vehicleCard,
+                { backgroundColor: c.surface, borderColor: c.border },
+                pressed && { opacity: 0.88 },
+              ]}
+            >
+              <View style={[styles.vehicleMediaWrap, { backgroundColor: isDark ? c.surfaceSecondary : c.brandNavy }]}>
+                {car.media[0]?.url ? (
+                  <Image
+                    source={{ uri: car.media[0].url }}
+                    accessibilityLabel={car.title}
+                    style={styles.vehicleImage}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <View style={[styles.vehicleImagePlaceholder, { backgroundColor: c.surfaceSecondary }]}>
+                    <CarFront size={38} color={c.textMuted} accessibilityElementsHidden />
+                    <Text style={[styles.vehicleImagePlaceholderText, { color: c.textMuted }]}>Photos in inspection</Text>
+                  </View>
+                )}
+
+                {car.isHeld ? (
+                  <View style={[styles.vehicleBadge, styles.holdBadge]}>
+                    <Text style={styles.holdBadgeText}>UNDER HOLD</Text>
+                  </View>
+                ) : (
+                  <View style={styles.vehicleBadge}>
+                    <CheckCircle2 size={11} color={c.brandAccent} />
+                    <Text style={[styles.vehicleBadgeText, { color: c.brandAccent }]}>{INSPECTION_POINTS}-PT CERTIFIED</Text>
+                  </View>
+                )}
+
+                <View style={styles.vehicleCityPill}>
+                  <MapPin size={11} color="#FFFFFF" />
+                  <Text style={styles.vehicleCityText}>{car.vehicle.city || 'V MOTIV HUB'}</Text>
+                </View>
+              </View>
+
+              <View style={styles.vehicleInfo}>
+                <View style={styles.vehicleHeaderRow}>
+                  <View style={{ flex: 1, paddingRight: 10 }}>
+                    <Text numberOfLines={1} style={[styles.vehicleTitle, { color: c.textPrimary }]}>
+                      {car.vehicle.manufacturingYear} {car.vehicle.make} {car.vehicle.model}
+                    </Text>
+                    <Text numberOfLines={1} style={[styles.vehicleMeta, { color: c.textSecondary }]}>
+                      {car.vehicle.variant || 'Standard'}
+                    </Text>
+                  </View>
+                  <PriceBlock
+                    pricePaise={car.pricePaise}
+                    originalPricePaise={car.originalPricePaise}
+                    discountPercent={car.discountPercent}
+                  />
+                </View>
+
+                <View style={[styles.vehicleSpecBar, { backgroundColor: c.surfaceSecondary, borderColor: c.border }]}>
+                  <Text numberOfLines={1} style={[styles.specBarText, { color: c.textSecondary }]}>
+                    {car.vehicle.odometerKm.toLocaleString('en-IN')} km  •  {car.vehicle.fuelType}  •  {car.vehicle.transmission}
+                  </Text>
+                </View>
+              </View>
+            </Pressable>
+          ))}
+
+          {!loading && cars.length > 0 && (
+            <CustomerButton
+              secondary
+              title="Explore all cars"
+              onPress={() => navigation.navigate('Explore')}
+            />
+          )}
+        </View>
       </ScrollView>
 
       <NotificationsModal
@@ -420,33 +771,42 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-  },
+  safe: { flex: 1 },
   scroll: {
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 12,
     gap: 20,
     paddingBottom: 110,
   },
   topBar: {
     borderRadius: 16,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderWidth: 1,
   },
+  topBarLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  menuBtn: {
+    padding: 4,
+    marginLeft: -4,
+    borderRadius: 8,
+  },
   bellBtn: {
-    minWidth: 44,
-    minHeight: 44,
+    minWidth: 40,
+    minHeight: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badge: {
     position: 'absolute',
-    top: 4,
-    right: 4,
+    top: 2,
+    right: 2,
     borderRadius: 10,
     minWidth: 18,
     height: 18,
@@ -458,121 +818,280 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
   },
-  greetText: {
-    fontSize: 20,
-    fontWeight: '800',
-  },
-  serviceCard: {
+
+  greetRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    minHeight: 92,
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  serviceIcon: {
-    width: 54,
-    height: 54,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  serviceText: {
+  greetCopy: {
     flex: 1,
     gap: 2,
   },
-  serviceTitle: {
-    fontSize: 19,
+  greetText: {
+    fontSize: 22,
     fontWeight: '800',
+    letterSpacing: -0.3,
   },
-  serviceHint: {
-    fontSize: 13.5,
-    lineHeight: 18,
-    fontWeight: '600',
+  greetSub: {
+    fontSize: 13,
+    fontWeight: '500',
   },
-  serviceArrow: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+  garagePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  garagePillText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  heroCard: {
+    borderRadius: 22,
+    borderWidth: 1.5,
+    padding: 18,
+    gap: 14,
+    shadowColor: '#061A38',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 14,
+    elevation: 4,
+  },
+  heroHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  heroBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  heroBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  heroIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tileRow: {
-    flexDirection: 'row',
-    gap: 10,
+  heroBody: {
+    gap: 4,
   },
-  tile: {
-    flex: 1,
-    minHeight: 96,
-    borderRadius: 18,
+  heroTitle: {
+    fontSize: 21,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  heroSubtitle: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    fontWeight: '500',
+  },
+  heroPerksRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  heroPerkPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     borderWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 6,
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  heroPerkText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  heroCta: {
+    height: 48,
+    borderRadius: 14,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  tileIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+  heroCtaText: {
+    fontSize: 15.5,
+    fontWeight: '800',
+  },
+
+  sectionBlock: {
+    gap: 12,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  sectionSub: {
+    fontSize: 12.5,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  sectionLinkWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: 2,
+  },
+  sectionLink: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+
+  gridWrap: {
+    gap: 10,
+  },
+  gridRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+
+  serviceCatCard: {
+    flex: 1,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 14,
+    gap: 8,
+    minHeight: 136,
+  },
+  serviceCatTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  serviceCatIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tileLabel: {
-    fontSize: 14,
-    fontWeight: '700',
-    textAlign: 'center',
-    alignSelf: 'stretch',
+  serviceCatTag: {
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    flexShrink: 1,
   },
-  soon: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
+  serviceCatTagText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  serviceCatTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 20,
+  },
+  serviceCatDesc: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+
+  actionCard: {
+    flex: 1,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 14,
+    gap: 6,
+  },
+  actionCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  actionCardIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionCardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  actionCardSub: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  soonBadge: {
     borderRadius: 6,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
   },
   soonText: {
-    fontSize: 8,
+    fontSize: 9,
     fontWeight: '900',
-    letterSpacing: 0.4,
+    letterSpacing: 0.5,
   },
+
   draftCard: {
     borderRadius: 16,
     borderWidth: 1.5,
-    padding: 16,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 12,
   },
   draftLeft: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 10,
     flex: 1,
   },
+  draftIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   draftTitle: {
-    fontSize: 16,
+    fontSize: 14.5,
     fontWeight: '700',
   },
   draftBody: {
-    fontSize: 14,
-    marginTop: 2,
+    fontSize: 12.5,
+    marginTop: 1,
   },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  draftCta: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
   },
-  sectionTitle: {
-    fontSize: 19,
-    fontWeight: '700',
+  draftCtaText: {
+    fontSize: 13,
+    fontWeight: '800',
   },
-  sectionLink: {
-    fontSize: 14,
-    fontWeight: '700',
-    textDecorationLine: 'underline',
-  },
+
   card: {
     borderRadius: 20,
     borderWidth: 1,
@@ -583,38 +1102,99 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
   },
+
   vehicleCard: {
     borderRadius: 20,
     borderWidth: 1,
     overflow: 'hidden',
+  },
+  vehicleMediaWrap: {
+    position: 'relative',
   },
   vehicleImage: {
     width: '100%',
     aspectRatio: 16 / 9,
   },
   vehicleImagePlaceholder: {
-    minHeight: 140,
+    minHeight: 150,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
   },
   vehicleImagePlaceholderText: {
     fontSize: 12,
+    fontWeight: '600',
   },
-  vehicleInfo: {
-    padding: 16,
+  vehicleBadge: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    backgroundColor: 'rgba(6, 26, 56, 0.88)',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  vehicleBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  holdBadge: {
+    backgroundColor: 'rgba(220, 38, 38, 0.9)',
+  },
+  holdBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  vehicleCityPill: {
+    position: 'absolute',
+    bottom: 10,
+    left: 12,
+    backgroundColor: 'rgba(6, 26, 56, 0.78)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
   },
-  vehicleTitle: {
-    fontSize: 18,
+  vehicleCityText: {
+    color: '#FFFFFF',
+    fontSize: 11,
     fontWeight: '700',
   },
-  vehicleMeta: {
-    fontSize: 14,
-    fontWeight: '500',
+  vehicleInfo: {
+    padding: 15,
+    gap: 10,
   },
-  vehicleSpec: {
+  vehicleHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  vehicleTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  vehicleMeta: {
     fontSize: 13,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  vehicleSpecBar: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  specBarText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   emptyText: {
     fontSize: 15,

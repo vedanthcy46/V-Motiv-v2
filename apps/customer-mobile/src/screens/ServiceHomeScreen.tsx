@@ -85,6 +85,7 @@ export function ServiceHomeScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const preselectedVehicleId = route.params?.preselectedVehicleId as string | undefined;
+  const preselectedCategoryKey = route.params?.preselectedCategoryKey as string | undefined;
   const { state: authState, profile } = useAuth();
   const userCity = profile?.preferredCity || 'Bengaluru';
   const { theme, isDark } = useAppTheme();
@@ -485,10 +486,23 @@ export function ServiceHomeScreen() {
 
       {selectedVehicle && (
         <TouchableOpacity
-          onPress={() => setStep(2)}
+          onPress={() => {
+            const matched = preselectedCategoryKey
+              ? categories.find((cat) => cat.categoryKey === preselectedCategoryKey)
+              : undefined;
+            if (matched) {
+              void handleSelectCategory(matched);
+            } else {
+              setStep(2);
+            }
+          }}
           style={[styles.continueBtn, { backgroundColor: c.accent }]}
         >
-          <Text style={styles.continueBtnText}>Next: What's the Issue?</Text>
+          <Text style={styles.continueBtnText}>
+            {preselectedCategoryKey && categories.find((cat) => cat.categoryKey === preselectedCategoryKey)
+              ? `Next: ${categories.find((cat) => cat.categoryKey === preselectedCategoryKey)!.title}`
+              : "Next: What's the Issue?"}
+          </Text>
           <ChevronRight size={18} color="#061A38" />
         </TouchableOpacity>
       )}
