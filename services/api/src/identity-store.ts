@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import type { Identity } from './auth.js';
-import { HttpError } from './errors.js';
+import { assertAccountActive } from './errors.js';
 import { UNCLAIMED_UID_PREFIX } from './walk-in-customer.js';
 import { INSPECTION_POINT } from './inspection-claim.js';
 
@@ -25,7 +25,7 @@ export class PrismaIdentityStore implements IdentityStore {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identity.uid}, 0))::text`;
       const existing = await tx.user.findUnique({ where: { firebaseUid: identity.uid }, select: profileSelect });
       if (existing) {
-        if (existing.status !== 'ACTIVE') throw new HttpError(403, 'ACCOUNT_INACTIVE');
+        assertAccountActive(existing);
         return existing;
       }
       // A customer first served at a service desk or rental hub already has an account waiting under their email. Because
@@ -37,7 +37,7 @@ export class PrismaIdentityStore implements IdentityStore {
         select: { id: true, status: true, displayName: true },
       });
       if (waiting) {
-        if (waiting.status !== 'ACTIVE') throw new HttpError(403, 'ACCOUNT_INACTIVE');
+        assertAccountActive(waiting);
         const claimed = await tx.user.update({
           where: { id: waiting.id },
           data: { firebaseUid: identity.uid, email: identity.email, ...(waiting.displayName ? {} : { displayName: identity.name }) },

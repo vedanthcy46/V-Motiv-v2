@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { PrismaClient } from '@prisma/client';
 import type { VerifyToken, Identity } from '../auth.js';
 import { authentication } from '../auth.js';
-import { HttpError } from '../errors.js';
+import { assertAccountActive, HttpError } from '../errors.js';
 import type { NotificationService } from './notification-service.js';
 
 const registerPushInput = z.object({
@@ -58,7 +58,7 @@ export function createNotificationRouter(deps: {
       });
 
       if (!user) throw new HttpError(404, 'USER_RECORD_NOT_FOUND');
-      if (user.status !== 'ACTIVE') throw new HttpError(403, 'ACCOUNT_INACTIVE');
+      assertAccountActive(user);
 
       res.locals.userId = user.id;
       next();

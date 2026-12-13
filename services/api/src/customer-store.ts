@@ -5,7 +5,7 @@ import { computeInventoryFacets, makeSpellings, type FacetFilters, type FacetRow
 import { canonicalMakeModel, loadMakeAliasGroups } from './vehicle-names.js';
 import { dropOrphanedChildren, normalizeMasterDataCategory } from './master-data-rules.js';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { HttpError } from './errors.js';
+import { assertAccountActive, HttpError } from './errors.js';
 import { profileSelect } from './identity-store.js';
 import { isInvalidRegNumberOrUuid } from './inspection-store.js';
 import { priceDrop } from './price-drop.js';
@@ -543,7 +543,7 @@ export class PrismaCustomerStore implements CustomerStore {
   private async user(uid: string) {
     const user = await this.db.user.findUnique({ where: { firebaseUid: uid }, select: { id: true, email: true, status: true } });
     if (!user) throw new HttpError(404, 'PROFILE_NOT_REGISTERED');
-    if (user.status !== 'ACTIVE') throw new HttpError(403, 'ACCOUNT_INACTIVE');
+    assertAccountActive(user);
     return user;
   }
   private async supportedCity(name: string) {

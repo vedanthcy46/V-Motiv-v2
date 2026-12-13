@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { authentication, type Identity, type VerifyToken } from './auth.js';
-import { HttpError } from './errors.js';
+import { assertAccountActive, HttpError } from './errors.js';
 
 type Field = 'updatedAt' | 'createdAt';
 export interface Probe {
@@ -143,7 +143,8 @@ export function createPulseRouter(deps: { verify: VerifyToken; db: PrismaClient;
         where: { firebaseUid: identity.uid },
         select: { id: true, status: true, employee: { select: { active: true, status: true } } },
       });
-      if (!user || user.status !== 'ACTIVE') throw new HttpError(403, 'ACCOUNT_INACTIVE');
+      if (!user) throw new HttpError(403, 'ACCOUNT_INACTIVE');
+      assertAccountActive(user);
       const isStaff = Boolean(user.employee?.active && user.employee.status === 'ACTIVE');
       // fresh=1: a realtime signal just said something changed, so accept at most ~1.5 s old data (simultaneous clients still share one query).
       const maxAge = req.query.fresh === '1' ? FRESH_MAX_AGE_MS : undefined;

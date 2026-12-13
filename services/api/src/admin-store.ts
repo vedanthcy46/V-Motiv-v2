@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { enqueueDomainEvent } from './employee-notifications/outbox.js';
 import { resolveNotificationsForResource } from './employee-notifications/resolve.js';
 import type { Identity } from './auth.js';
-import { HttpError } from './errors.js';
+import { assertAccountActive, HttpError } from './errors.js';
 import type { PermissionKey } from './admin-catalog.js';
 import { INVITED_UID_PREFIX } from './invited-employee.js';
 import { UNCLAIMED_UID_PREFIX } from './walk-in-customer.js';
@@ -1052,7 +1052,7 @@ export class PrismaAdminStore implements AdminStore {
         create: { firebaseUid: identity.uid, email: identity.email, displayName: identity.name || invitation.fullName },
         select: { id: true, status: true },
       });
-      if (user.status !== 'ACTIVE') throw new HttpError(403, 'ACCOUNT_INACTIVE');
+      assertAccountActive(user);
       const existing = await tx.employee.findUnique({ where: { userId: user.id } });
       if (existing) throw new HttpError(409, 'EMPLOYEE_ALREADY_EXISTS');
       const employee = await activateInvitedEmployee(tx, invitation, user.id, identity.secondFactor);
@@ -1153,7 +1153,7 @@ export class PrismaAdminStore implements AdminStore {
       if (signedIn.length > 1) throw new HttpError(409, 'MULTIPLE_ACCOUNTS_FOR_EMAIL');
       const waiting = accounts.find(account => account.firebaseUid.startsWith(UNCLAIMED_UID_PREFIX));
       const account = signedIn[0] ?? waiting;
-      if (account && account.status !== 'ACTIVE') throw new HttpError(403, 'ACCOUNT_INACTIVE');
+      if (account) assertAccountActive(account);
       let userId: string;
       if (signedIn[0]) {
         userId = signedIn[0].id;

@@ -234,11 +234,19 @@ function useFirebaseSessionBase() {
     } catch (syncError: any) {
       console.error('[AUTH_SYNC_ERROR]', syncError?.code || syncError?.message || syncError);
       if (current()) {
+        const message = friendlyError(syncError);
+        const isTerminalAccountError = syncError?.code === 'ACCOUNT_DELETED' || syncError?.code === 'ACCOUNT_INACTIVE';
         setProfile(null);
         setIsInspector(false);
         setActiveMode('customer');
-        setError(friendlyError(syncError));
+        setError(message);
         setState('signed-out');
+        if (isTerminalAccountError) {
+          // Clear the blocked Google/Firebase session so tapping "Continue with Google" opens the account picker,
+          // while preserving the error banner explaining that the deleted account cannot be recovered.
+          void getGoogleSignin()?.GoogleSignin?.signOut().catch(() => {});
+          void authModule?.signOut(authModule.getAuth()).catch(() => {});
+        }
       }
       // Keep Google's verified session available to retry a temporary API outage.
     } finally {

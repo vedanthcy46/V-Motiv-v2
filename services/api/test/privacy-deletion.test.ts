@@ -5,6 +5,7 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 import { createApp } from '../src/app.js';
 import { PrismaCustomerStore } from '../src/customer-store.js';
 import { PrismaAdminStore, type AdminActor } from '../src/admin-store.js';
+import { PrismaIdentityStore } from '../src/identity-store.js';
 
 const customerToken = {
   uid: 'uid-del-cust',
@@ -173,16 +174,18 @@ function setupPrivacyHarness() {
     rentalBooking: makeSimpleRepo(tables.rentals, 'customerId'),
     supportCase: makeSimpleRepo(tables.supportCases),
     auditEvent: { create: vi.fn(async ({ data }: any) => { const r = { id: crypto.randomUUID(), ...data }; tables.auditEvents.push(r); return r; }) },
+    $queryRaw: vi.fn().mockResolvedValue([]),
     $transaction: vi.fn(async (cb: any) => cb(db)),
   };
 
+  const identityStore = new PrismaIdentityStore(db);
   const customerStore = new PrismaCustomerStore(db);
   const adminStore = new PrismaAdminStore(db);
   const revokeTokens = vi.fn().mockResolvedValue(undefined);
 
   const app = createApp({
     verify,
-    store: {} as any,
+    store: identityStore,
     customer: customerStore,
     admin: adminStore,
     webOrigin: 'http://localhost:3000',
@@ -278,5 +281,20 @@ describe('Customer Data Deletion Request & Admin Execution Workflow', () => {
     expect(users[0].email).toMatch(/^deleted\+.*@redacted\.vmotiv\.local$/);
     expect(revokeTokens).toHaveBeenCalledWith('uid-del-cust');
     expect(tables.auditEvents.some(e => e.action === 'PRIVACY_ACCOUNT_DELETION_EXECUTED')).toBe(true);
+
+    // 5. Attempting to sign in or access /me with the deleted account returns a clear ACCOUNT_DELETED error
+    const reLoginRes = await request(app)
+      .post('/api/v2/auth/sync')
+      .set('Authorization', 'Bearer customer');
+    expect(reLoginRes.status).toBe(403);
+    expect(reLoginRes.body.code).toBe('ACCOUNT_DELETED');
+    expect(reLoginRes.body.message).toBe('Account is deleted and unable to recover. Kindly login through another account.');
+
+    const meRes = await request(app)
+      .get('/api/v2/me')
+      .set('Authorization', 'Bearer customer');
+    expect(meRes.status).toBe(403);
+    expect(meRes.body.code).toBe('ACCOUNT_DELETED');
+    expect(meRes.body.message).toBe('Account is deleted and unable to recover. Kindly login through another account.');
   });
 });

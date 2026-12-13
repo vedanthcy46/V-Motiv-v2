@@ -23,6 +23,7 @@ export function friendlyError(error: unknown) {
   }
 
   const known: Record<string, string> = {
+    ACCOUNT_DELETED: 'Account is deleted and unable to recover. Kindly login through another account.',
     ACCOUNT_INACTIVE: 'This account is unavailable. Please contact support.',
     LISTING_NOT_AVAILABLE: 'This vehicle is no longer available.',
     INVALID_OR_REVOKED_TOKEN: 'Your Google session could not be verified. Sign in again and try once more.',

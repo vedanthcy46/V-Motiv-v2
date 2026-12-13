@@ -29,7 +29,7 @@ import { createPulseRouter } from './pulse.js';
 import { isSandboxPaymentsEnabled } from './payment-signature.js';
 import { authentication, optionalAuthentication, type Identity, type VerifyToken } from './auth.js';
 import type { IdentityStore } from './identity-store.js';
-import { HttpError } from './errors.js';
+import { assertAccountActive, HttpError } from './errors.js';
 import { z, ZodError } from 'zod';
 import type { CustomerStore } from './customer-store.js';
 import type { AdminStore } from './admin-store.js';
@@ -620,7 +620,7 @@ export function createApp(deps: {
     const identity = res.locals.identity as Identity;
     const user = await deps.store.find(identity.uid);
     if (!user) throw new HttpError(404, 'PROFILE_NOT_REGISTERED');
-    if (user.status !== 'ACTIVE') throw new HttpError(403, 'ACCOUNT_INACTIVE');
+    assertAccountActive(user);
     res.json(user);
   });
 
