@@ -2,7 +2,7 @@
   "expo": {
     "name": "V MOTIV",
     "slug": "vmotiv-customer",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "scheme": "vmotiv",
     "icon": "./assets/icon.png",
@@ -82,7 +82,8 @@
         }
       ],
       "expo-video",
-      "./plugins/with-optional-portrait"
+      "./plugins/with-optional-portrait",
+      "./plugins/with-play-in-app-update"
     ],
     "extra": {
       "eas": {

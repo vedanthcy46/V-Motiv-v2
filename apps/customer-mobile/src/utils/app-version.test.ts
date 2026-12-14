@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions, decideUpdate } from './app-version';
+import { choosePlayUpdateMode, compareVersions, decideUpdate } from './app-version';
 
 const config = (over: Partial<{ latestVersion: string | null; minSupportedVersion: string | null }> = {}) => ({ latestVersion: '1.0.1', minSupportedVersion: null, updateUrl: 'https://play.google.com/x', releaseNotes: 'Faster payments', ...over });
 
@@ -49,5 +49,43 @@ describe('build number (version code)', () => {
   it('"Later" for a build hides exactly that build', () => {
     expect(decideUpdate({ current: '1.0.1', currentCode: 11, config: cfg, dismissedVersion: '1.0.1+12' }).kind).toBe('none');
     expect(decideUpdate({ current: '1.0.1', currentCode: 11, config: { ...cfg, latestVersionCode: 13 }, dismissedVersion: '1.0.1+12' }).kind).toBe('optional');
+  });
+});
+
+describe('Google Play In-App Update mode selection', () => {
+  it('picks IMMEDIATE for Play priority >= 4 or backend minSupportedVersion requirement', () => {
+    expect(
+      choosePlayUpdateMode({ available: true, updatePriority: 4, immediateAllowed: true, flexibleAllowed: true }),
+    ).toBe('IMMEDIATE');
+    expect(
+      choosePlayUpdateMode({
+        available: true,
+        updatePriority: 1,
+        immediateAllowed: true,
+        flexibleAllowed: true,
+        backendRequired: true,
+      }),
+    ).toBe('IMMEDIATE');
+  });
+
+  it('picks FLEXIBLE for normal priority unless dismissed for that versionCode', () => {
+    expect(
+      choosePlayUpdateMode({ available: true, updatePriority: 2, immediateAllowed: true, flexibleAllowed: true }),
+    ).toBe('FLEXIBLE');
+    expect(
+      choosePlayUpdateMode({
+        available: true,
+        updatePriority: 2,
+        immediateAllowed: true,
+        flexibleAllowed: true,
+        dismissedBuild: true,
+      }),
+    ).toBe('NONE');
+  });
+
+  it('returns NONE when no Play update is available', () => {
+    expect(
+      choosePlayUpdateMode({ available: false, updatePriority: 5, immediateAllowed: true, flexibleAllowed: true }),
+    ).toBe('NONE');
   });
 });

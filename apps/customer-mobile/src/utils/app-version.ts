@@ -59,3 +59,26 @@ export function dismissalKey(update: Pick<UpdateDecision, 'latest' | 'latestCode
   if (!update.latest) return null;
   return sameVersion && update.latestCode ? `${update.latest}+${update.latestCode}` : update.latest;
 }
+
+export type PlayPromptMode = 'IMMEDIATE' | 'FLEXIBLE' | 'NONE';
+
+/**
+ * Selects Google Play In-App Update flow based on Play Console update priority (0-5)
+ * and backend minSupportedVersion requirement.
+ */
+export function choosePlayUpdateMode(args: {
+  available: boolean;
+  updatePriority?: number;
+  immediateAllowed: boolean;
+  flexibleAllowed: boolean;
+  backendRequired?: boolean;
+  dismissedBuild?: boolean;
+}): PlayPromptMode {
+  if (!args.available) return 'NONE';
+  const highPriority = (args.updatePriority ?? 0) >= 4 || Boolean(args.backendRequired);
+  if (highPriority && args.immediateAllowed) return 'IMMEDIATE';
+  if (highPriority && args.flexibleAllowed && !args.dismissedBuild) return 'FLEXIBLE';
+  if (!args.dismissedBuild && args.flexibleAllowed) return 'FLEXIBLE';
+  if (args.backendRequired && args.immediateAllowed) return 'IMMEDIATE';
+  return 'NONE';
+}
