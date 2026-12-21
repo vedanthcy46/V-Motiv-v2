@@ -68,6 +68,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { useHomeContent } from '../hooks/useHomeContent';
 import { useRatingPrompt } from '../hooks/useRatingPrompt';
 import { useAppTheme } from '../theme';
+import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
+import { useFestival } from '../components/festival/FestivalProvider';
 import { useTabScreenBottomPadding } from '../layout/safe-layout';
 import { formatPrice } from '../format';
 import type { Tabs } from '../navigation/types';
@@ -139,6 +141,7 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
   const { state, profile } = useAuth();
   const { openSidebar } = useSidebar();
   const { theme, isDark } = useAppTheme();
+  const { campaign, palette, screenRule } = useFestival();
   const c = theme.colors;
 
   const [cars, setCars] = useState<VehicleSummary[]>([]);
@@ -277,6 +280,44 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
     return rows;
   }, []);
 
+  const handleFestivalRoute = (target: string) => {
+    switch (target.toUpperCase()) {
+      case 'BUY':
+        navigation.navigate('Explore');
+        break;
+      case 'GARAGE':
+        navigation.navigate('Garage');
+        break;
+      case 'ACTIVITY':
+        navigation.navigate('Activity');
+        break;
+      case 'ACCOUNT':
+      case 'PROFILE':
+        navigation.navigate('Account');
+        break;
+      case 'SERVICE':
+        go(destinationForScreen('SERVICE', ctx));
+        break;
+      case 'SELL':
+        go(destinationForScreen('SELL', ctx));
+        break;
+      case 'RENTAL':
+        go(destinationForScreen('RENTAL', ctx));
+        break;
+      case 'SCRAP':
+        root?.navigate('ScrapRequest');
+        break;
+      case 'SUPPORT':
+        root?.navigate('Support');
+        break;
+      default:
+        break;
+    }
+  };
+
+  const bannerPlacement = campaign?.theme.banner.placement ?? 'TOP';
+  const festiveHeaderAccent = Boolean(campaign && screenRule.showDecorations && palette);
+
   const greeting = profile?.displayName
     ? `Hi, ${profile.displayName.split(' ')[0]}`
     : 'Welcome to V MOTIV';
@@ -293,7 +334,15 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
         showsVerticalScrollIndicator={false}
       >
         {/* ── Top Bar ── */}
-        <View style={[styles.topBar, { backgroundColor: c.surface, borderColor: c.border }]}>
+        <View
+          style={[
+            styles.topBar,
+            {
+              backgroundColor: festiveHeaderAccent && palette ? palette.navBg : c.surface,
+              borderColor: festiveHeaderAccent && palette ? (palette.cardBorder || c.border) : c.border,
+            },
+          ]}
+        >
           <View style={styles.topBarLeft}>
             <Pressable
               accessibilityRole="button"
@@ -319,6 +368,7 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
             )}
           </Pressable>
         </View>
+        <FestivalHeaderDecoration />
 
         {/* ── Greeting & Garage Shortcut ── */}
         <View style={styles.greetRow}>
@@ -346,6 +396,13 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
             </Pressable>
           ) : null}
         </View>
+
+        {bannerPlacement !== 'BELOW_HERO' ? (
+          <FestivalBannerCard
+            compact={bannerPlacement === 'FLOATING_STRIP'}
+            onNavigateScreen={handleFestivalRoute}
+          />
+        ) : null}
 
         {/* ── Promotional Banners (First section after greeting) ── */}
         <HomeBanners items={home.banners} onOpen={(item) => go(destinationForItem(item, ctx))} />
@@ -417,6 +474,10 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
             <ArrowRight size={18} color={c.brandNavy} />
           </View>
         </Pressable>
+
+        {bannerPlacement === 'BELOW_HERO' ? (
+          <FestivalBannerCard onNavigateScreen={handleFestivalRoute} />
+        ) : null}
 
         {/* ── Popular Car Services (2x2 Grid) ── */}
         <View style={styles.sectionBlock}>

@@ -20,6 +20,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 import {
   AlertCircle,
   AlertTriangle,
@@ -585,18 +586,21 @@ export function MyGarageScreen() {
 
     setSubmitting(true);
     try {
+      const parsedOdo = odometer ? parseInt(odometer.replace(/[^0-9]/g, ''), 10) : NaN;
+      const safeOdometerKm = Number.isFinite(parsedOdo) ? parsedOdo : undefined;
       if (editingVehicle) {
         const updated = await updateCustomerVehicle(editingVehicle.id, {
           variant: variant.trim() || undefined,
           color: color.trim() || undefined,
           registrationNumber: regNumber.trim().toUpperCase() || undefined,
-          odometerKm: odometer ? parseInt(odometer, 10) : undefined,
+          odometerKm: safeOdometerKm,
           declaredOwnership: ownership,
           notes: notes.trim() || undefined,
         });
         if (updated && updated.id) {
           setVehicles(prev => prev.map(v => (v.id === updated.id ? { ...v, ...updated } : v)));
         }
+        setModalVisible(false);
         Alert.alert('Vehicle Updated', 'Your car details have been saved.');
       } else {
         const created = await createCustomerVehicle({
@@ -608,16 +612,16 @@ export function MyGarageScreen() {
           transmission,
           color: color.trim() || undefined,
           registrationNumber: regNumber.trim().toUpperCase() || undefined,
-          odometerKm: odometer ? parseInt(odometer, 10) : undefined,
+          odometerKm: safeOdometerKm,
           declaredOwnership: ownership,
           notes: notes.trim() || undefined,
         });
         if (created && created.id) {
           setVehicles(prev => [created, ...prev.filter(v => v.id !== created.id)]);
         }
+        setModalVisible(false);
         Alert.alert('Car Added', 'Your car has been added to My Garage.');
       }
-      setModalVisible(false);
       void loadVehicles();
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Could not save vehicle.');
@@ -691,6 +695,7 @@ export function MyGarageScreen() {
           <Text style={styles.addBtnText}>Add Car</Text>
         </TouchableOpacity>
       </View>
+      <FestivalHeaderDecoration />
 
       <KeyboardScrollView
         {...tabBarScroll}
@@ -698,6 +703,7 @@ export function MyGarageScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.accent} />}
         showsVerticalScrollIndicator={false}
       >
+        <FestivalBannerCard compact />
         {loading ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator size="large" color={c.accent} />
@@ -1339,7 +1345,7 @@ export function MyGarageScreen() {
                   <Text style={[styles.label, { color: c.text }]}>Current Odometer (km)</Text>
                   <TextInput
                     value={odometer}
-                    onChangeText={setOdometer}
+                    onChangeText={txt => setOdometer(txt.replace(/[^0-9]/g, ''))}
                     onFocus={() => handleInputFocus(560)}
                     keyboardType="number-pad"
                     placeholder="e.g. 28000"

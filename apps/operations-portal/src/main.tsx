@@ -55,6 +55,7 @@ import {
 // The two big workshop and rental screens are only downloaded when their tab is opened.
 const ServiceOperationsPanel = lazy(() => import('./components/ServiceOperationsPanel').then(m => ({ default: m.ServiceOperationsPanel })));
 const HomeContentManager = lazy(() => import('./components/HomeContentManager').then(m => ({ default: m.HomeContentManager })));
+const FestivalStudioManager = lazy(() => import('./components/FestivalStudioManager').then(m => ({ default: m.FestivalStudioManager })));
 const RentalOperationsPanel = lazy(() => import('./components/RentalOperationsPanel').then(m => ({ default: m.RentalOperationsPanel })));
 import {
   Alert, AppShell, AuthLayout, Button, CenterState, AnnouncementsManager, EmployeeNotificationBell, MfaChallengeModal, createAnnouncementsClient, NotificationInbox, PageLoader, SkeletonRows, createEmployeeNotificationsClient, routeToPage, toast,
@@ -79,6 +80,7 @@ type TabKey =
   | 'service'
   | 'rentals'
   | 'homecontent'
+  | 'festivals'
   | 'team'
   | 'announcements'
   | 'notifications';
@@ -140,6 +142,7 @@ const TAB_GROUPS: Record<TabKey, DataGroup[]> = {
   service: ['dashboard'],
   rentals: ['dashboard'],
   homecontent: [],
+  festivals: [],
   team: ['inspectors'],
   announcements: [],
   notifications: [],
@@ -1137,6 +1140,7 @@ export const App: FC = () => {
     service: 'Car Service & Workshop Operations',
     rentals: 'Rental Fleet & Trips',
     homecontent: 'App Home Content',
+    festivals: 'Campaign Management · Festival Experience',
     team: 'Operations Team & Tasks',
     announcements: 'Customer Announcements',
     notifications: 'Notifications',
@@ -1179,6 +1183,7 @@ export const App: FC = () => {
         { key: 'service', label: 'Car service and hubs', icon: <IconService /> },
         { key: 'rentals', label: 'Rental fleet and trips', icon: <IconRentals /> },
         { key: 'homecontent', label: 'App home content', icon: <IconPublish /> },
+        { key: 'festivals', label: 'Festival experience', icon: <IconStudio /> },
         { key: 'team', label: 'Operations team', icon: <IconLock /> },
         { key: 'announcements', label: 'Customer announcements', icon: <IconPublish /> },
       ],
@@ -2960,6 +2965,12 @@ export const App: FC = () => {
         {activeTab === 'homecontent' ? (
           <Suspense fallback={<SkeletonRows rows={6} />}>
             <HomeContentManager user={user} />
+          </Suspense>
+        ) : null}
+
+        {activeTab === 'festivals' ? (
+          <Suspense fallback={<SkeletonRows rows={6} />}>
+            <FestivalStudioManager user={user} />
           </Suspense>
         ) : null}
 

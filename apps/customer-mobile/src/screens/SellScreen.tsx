@@ -41,6 +41,7 @@ import { CURRENT_YEAR } from '../utils/calendar';
 import { safeBottom } from '../layout/safe-layout';
 import { KeyboardAvoider } from '../components/KeyboardAvoider';
 import { KeyboardScrollView } from '../components/KeyboardScrollView';
+import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 
 // ─── Draft ─────────────────────────────────────────────────────────────────
 const DRAFT_KEY = 'vmotiv.v2.sell-draft';
@@ -739,6 +740,8 @@ export function SellScreen() {
         <View style={[styles.progressBar, { backgroundColor: c.border }]}>
           <View style={[styles.progressFill, { backgroundColor: c.brandAccent, width: `${(step / 7) * 100}%` as any }]} />
         </View>
+        <FestivalHeaderDecoration />
+        <FestivalBannerCard compact />
 
         <KeyboardScrollView
           ref={scrollRef}

@@ -37,6 +37,7 @@ import { fetchCustomerRentals, type RentalBookingDetails } from '../services/ren
 import { fetchConnectAlerts, markConnectAlertRead, type ConnectNotificationItem } from '../services/connect-api';
 import { useAuth } from '../auth/AuthProvider';
 import { BrandLogo } from '../components/BrandLogo';
+import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 import { AuthScreen } from './AuthScreen';
 import { useAppTheme, radius, space } from '../theme';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
@@ -575,6 +576,8 @@ export function RequestsScreen() {
           Real-time status of your buying, selling, and service requests
         </Text>
       </View>
+      <FestivalHeaderDecoration />
+      <FestivalBannerCard compact />
 
       {/* Quotations waiting for the customer's answer */}
       {quotes.filter(q => q.canRespond).map(q => (

@@ -16,6 +16,7 @@ import type { RootStack } from '../navigation/types';
 import { useAppTheme } from '../theme';
 import { useAuth } from '../auth/AuthProvider';
 import { AuthScreen } from './AuthScreen';
+import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 import {
   ArrowLeft,
   CalendarDays,
@@ -352,6 +353,7 @@ function RentalHomeContent({ navigation }: Props) {
           Browse company-managed rental vehicles and date-specific estimated pricing.
         </Text>
       </View>
+      <FestivalHeaderDecoration />
 
       <ScrollView
         contentContainerStyle={[
@@ -360,6 +362,7 @@ function RentalHomeContent({ navigation }: Props) {
         ]}
         showsVerticalScrollIndicator={false}
       >
+        <FestivalBannerCard compact />
         {/* Active Booking Alert Banner */}
         {firstActive && (
           <Pressable

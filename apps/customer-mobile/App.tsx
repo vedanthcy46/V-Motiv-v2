@@ -19,6 +19,15 @@ import { ConnectIncomingCallOverlay } from './src/components/ConnectIncomingCall
 import { PaymentStatusHost } from './src/components/PaymentStatusHost';
 import { UpdateAvailableCard } from './src/components/UpdateAvailableCard';
 import { SidebarProvider } from './src/components/AppSidebar';
+import { FestivalProvider } from './src/components/festival/FestivalProvider';
+import { YouTubeInviteModal } from './src/components/YouTubeInviteModal';
+import {
+  consumeOnboardingJustCompleted,
+  fetchOnboardingYouTubeState,
+  openOfficialYouTubeChannel,
+  postOnboardingYouTubeEvent,
+} from './src/services/youtube-api';
+import { canShowOnboardingYouTube, type PublicYouTubeConfig } from './src/services/youtube-state';
 import { navigationRef } from './src/navigation/navigationRef';
 import type { RootStack } from './src/navigation/types';
 
@@ -44,6 +53,36 @@ function Root() {
   const { theme } = useAppTheme();
   // How many second factors the signed-in inspector has (null = not checked / unknown, which never blocks).
   const [enrolledFactorCount, setEnrolledFactorCount] = useState<number | null>(null);
+  const [youtubeInviteChannel, setYoutubeInviteChannel] = useState<PublicYouTubeConfig | null>(null);
+  const [youtubeInviteVisible, setYoutubeInviteVisible] = useState(false);
+
+  const onboardingCompleted = state === 'signed-in' && Boolean(profile?.termsAcceptedAt && profile?.phone) && !isInspector;
+
+  useEffect(() => {
+    let active = true;
+    if (!onboardingCompleted) {
+      setYoutubeInviteVisible(false);
+      return () => {
+        active = false;
+      };
+    }
+    void (async () => {
+      try {
+        const justRegistered = await consumeOnboardingJustCompleted();
+        const status = await fetchOnboardingYouTubeState(justRegistered);
+        if (!active || !canShowOnboardingYouTube(status)) return;
+        setYoutubeInviteChannel(status?.channel ?? null);
+        setYoutubeInviteVisible(true);
+        postOnboardingYouTubeEvent('SHOWN');
+      } catch {
+        // Non-blocking: never interrupt user access if YouTube prompt check fails.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [onboardingCompleted, profile?.id]);
+
   useEffect(() => {
     let active = true;
     if (state === 'signed-in' && isInspector) {
@@ -82,12 +121,31 @@ function Root() {
   }
 
   return (
-    <SidebarProvider>
-      <CustomerNavigator />
-      {state === 'signed-in' ? <ConnectIncomingCallOverlay /> : null}
-      <PaymentStatusHost />
-      <UpdateAvailableCard />
-    </SidebarProvider>
+    <FestivalProvider suppressOverlays={youtubeInviteVisible}>
+      <SidebarProvider>
+        <CustomerNavigator />
+        {state === 'signed-in' ? <ConnectIncomingCallOverlay /> : null}
+        <PaymentStatusHost />
+        <UpdateAvailableCard />
+      </SidebarProvider>
+      <YouTubeInviteModal
+        visible={youtubeInviteVisible}
+        channel={youtubeInviteChannel}
+        onVisitChannel={() => {
+          postOnboardingYouTubeEvent('OPENED_CHANNEL');
+          setYoutubeInviteVisible(false);
+          void openOfficialYouTubeChannel(youtubeInviteChannel?.channelUrl);
+        }}
+        onMaybeLater={() => {
+          postOnboardingYouTubeEvent('REMIND_LATER');
+          setYoutubeInviteVisible(false);
+        }}
+        onDismiss={() => {
+          postOnboardingYouTubeEvent('DISMISSED');
+          setYoutubeInviteVisible(false);
+        }}
+      />
+    </FestivalProvider>
   );
 }
 

@@ -32,6 +32,9 @@ export const permissionCatalog = {
   'policy.approve': 'Independently approve business policy changes.',
   'system.health.read': 'View safe system and integration diagnostics.',
   'announcement.manage': 'Create, test, schedule, send and cancel platform announcements to customers who opted in to promotions, and switch announcements on or off.',
+  'festival.manage': 'Create, configure, preview and submit festival celebration campaigns in the Operations portal.',
+  'festival.publish': 'Approve, reject, publish, pause, resume, cancel and prioritize festival celebration campaigns in Admin.',
+  'brand_social.manage': 'Configure official V MOTIV social channels and YouTube onboarding settings in Admin.',
   'business.oversight.read': 'View cross-portal selling, buying, inventory, and finance summaries.',
   'masterdata.read': 'View reference vehicle and document master data.',
   'masterdata.manage': 'Manage canonical vehicle and document reference data.',
@@ -92,7 +95,7 @@ export const roleCatalog: Record<EmployeeRole, RoleDefinition> = {
   },
   ADMIN: {
     name: 'Administrator', description: 'Routine employee onboarding, configuration, support and business oversight.', privileged: true,
-    permissions: ['admin.portal.access', 'employee.read', 'employee.invite', 'employee.update', 'employee.suspend', 'role.read', 'role.assign', 'branch.read', 'branch.manage', 'approval.read', 'support.read', 'support.assign', 'support.respond', 'support.escalate', 'audit.read', 'export.create', 'email.delivery.read', 'policy.read', 'policy.propose', 'system.health.read', 'business.oversight.read', 'masterdata.read', 'masterdata.manage', 'privacy.request.manage', 'announcement.manage', 'connect.safety.dashboard', 'connect.session.read', 'connect.case.read', 'connect.case.manage', 'connect.case.escalate', 'connect.policy.manage', 'connect.audit.read'],
+    permissions: ['admin.portal.access', 'employee.read', 'employee.invite', 'employee.update', 'employee.suspend', 'role.read', 'role.assign', 'branch.read', 'branch.manage', 'approval.read', 'support.read', 'support.assign', 'support.respond', 'support.escalate', 'audit.read', 'export.create', 'email.delivery.read', 'policy.read', 'policy.propose', 'system.health.read', 'business.oversight.read', 'masterdata.read', 'masterdata.manage', 'privacy.request.manage', 'announcement.manage', 'festival.publish', 'brand_social.manage', 'connect.safety.dashboard', 'connect.session.read', 'connect.case.read', 'connect.case.manage', 'connect.case.escalate', 'connect.policy.manage', 'connect.audit.read'],
   },
   SECURITY_ADMIN: {
     name: 'Security Administrator', description: 'Identity security, access review and security incident oversight.', privileged: true,
@@ -109,7 +112,7 @@ export const roleCatalog: Record<EmployeeRole, RoleDefinition> = {
   SALES_EXECUTIVE: { name: 'Sales Executive', description: 'Customer sales and acquisition workflows.', privileged: false, permissions: [] },
   INSPECTOR: { name: 'Inspector', description: 'Assigned vehicle inspection execution.', privileged: false, permissions: ['inspection.assignment.read_own', 'inspection.start', 'inspection.answer.write', 'inspection.defect.write', 'inspection.media.capture', 'inspection.media.upload', 'inspection.report.submit', 'inspection.report.read_own', 'inspection.report.revise', 'inspection.template.read'] },
   INSPECTION_REVIEWER: { name: 'Inspection Reviewer', description: 'Independent inspection review.', privileged: false, permissions: ['inspection.assignment.read_branch', 'inspection.review.queue.read', 'inspection.review.report.read', 'inspection.review.approve', 'inspection.review.request_correction', 'inspection.review.reject', 'inspection.template.read'] },
-  OPERATIONS_MANAGER: { name: 'Operations Manager', description: 'Vehicle operations and assignments.', privileged: false, permissions: ['inspection.assignment.read_branch', 'inspection.assignment.assign', 'inspection.template.read', 'announcement.manage'] },
+  OPERATIONS_MANAGER: { name: 'Operations Manager', description: 'Vehicle operations and assignments.', privileged: false, permissions: ['inspection.assignment.read_branch', 'inspection.assignment.assign', 'inspection.template.read', 'announcement.manage', 'festival.manage'] },
   INVENTORY_MANAGER: { name: 'Inventory Manager', description: 'Vehicle custody and inventory workflow.', privileged: false, permissions: [] },
   LISTING_EXECUTIVE: { name: 'Listing Executive', description: 'Listing preparation and publication workflow.', privileged: false, permissions: [] },
   PRICING_APPROVER: { name: 'Pricing Approver', description: 'Independent acquisition and retail pricing authority.', privileged: true, permissions: [] },

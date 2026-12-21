@@ -39,6 +39,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { color, radius, space, useAppTheme, type ThemeColors } from '../theme';
 import { PriceBlock } from '../components/PriceBlock';
 import { confirmAction } from '../components/ConfirmModal';
+import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 import type { RootStack } from '../navigation/types';
 import type { VehicleSummary } from '../types';
 import { safeBottom } from '../layout/safe-layout';
@@ -173,6 +174,7 @@ export function VehicleScreen({ route, navigation }: Props) {
           />
         </TouchableOpacity>
       </View>
+      <FestivalHeaderDecoration />
 
       <ScrollView
         contentContainerStyle={[
@@ -181,6 +183,7 @@ export function VehicleScreen({ route, navigation }: Props) {
         ]}
         showsVerticalScrollIndicator={false}
       >
+        <FestivalBannerCard compact />
         {/* Main Image & Gallery Trigger */}
         <TouchableOpacity
           activeOpacity={0.9}

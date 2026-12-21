@@ -18,6 +18,8 @@ import {
 } from 'firebase/auth';
 import { adminApi, ApiError } from './api.js';
 import { ConnectSafetyPage } from './ConnectSafetyPage.js';
+import { FestivalAdminPage } from './FestivalAdminPage.js';
+import { SocialLinksPanel } from './SocialLinksPanel.js';
 import {
   AppShell, CenterState, EmptyState as UiEmptyState, ErrorState as UiErrorState, AnnouncementsManager, EmployeeNotificationBell, MfaChallengeModal, createAnnouncementsClient, NotificationInbox, createEmployeeNotificationsClient, routeToPage, PageHeader as UiPageHeader, PageLoader,
   SkeletonCards as UiSkeletonCards, StatusBadge as UiStatusBadge, TableSkeleton as UiTableSkeleton, Button, announceChange, toast, useAutoRefresh, type NavSection,
@@ -59,7 +61,7 @@ import type {
   SystemHealth,
 } from './types.js';
 
-type Route = '/' | '/employees' | '/access' | '/branches' | '/approvals' | '/business' | '/support' | '/master-data' | '/communications' | '/safety-connect' | '/reports' | '/audit' | '/notifications' | '/activity-monitor' | '/announcements' | '/accept-invitation' | '/not-found';
+type Route = '/' | '/employees' | '/access' | '/branches' | '/approvals' | '/festivals' | '/social-links' | '/business' | '/support' | '/master-data' | '/communications' | '/safety-connect' | '/reports' | '/audit' | '/notifications' | '/activity-monitor' | '/announcements' | '/accept-invitation' | '/not-found';
 const iconPaths: Record<string, ReactNode> = {
   overview: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
   employees: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></>,
@@ -86,7 +88,7 @@ function currentRoute(): Route {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
   if (path === '/accept-invitation' || hasToken) return '/accept-invitation';
   if (path.startsWith('/safety-connect')) return '/safety-connect';
-  return ['/', '/employees', '/access', '/branches', '/approvals', '/business', '/support', '/master-data', '/communications', '/safety-connect', '/reports', '/audit', '/notifications', '/activity-monitor', '/announcements'].includes(path) ? path as Route : '/not-found';
+  return ['/', '/employees', '/access', '/branches', '/approvals', '/festivals', '/social-links', '/business', '/support', '/master-data', '/communications', '/safety-connect', '/reports', '/audit', '/notifications', '/activity-monitor', '/announcements'].includes(path) ? path as Route : '/not-found';
 }
 function navigate(path: string) { window.history.pushState({}, '', path); window.dispatchEvent(new PopStateEvent('popstate')); }
 function errorMessage(error: unknown) {
@@ -708,6 +710,8 @@ const navItems = [
   { path: '/employees' as Route, label: 'Employees', icon: 'employees' as const, permission: 'employee.read' },
   { path: '/access' as Route, label: 'Access Control', icon: 'access' as const, permission: 'role.read' },
   { path: '/approvals' as Route, label: 'Approval Centre', icon: 'approvals' as const, permission: 'approval.read' },
+  { path: '/festivals' as Route, label: 'Festival Campaigns', icon: 'approvals' as const, permission: 'festival.publish' },
+  { path: '/social-links' as Route, label: 'Social & YouTube', icon: 'communications' as const, permission: 'brand_social.manage' },
   { path: '/business' as Route, label: 'Business Oversight', icon: 'business' as const, permission: 'business.oversight.read' },
   { path: '/support' as Route, label: 'Support & Privacy', icon: 'support' as const, permission: 'support.read' },
   { path: '/master-data' as Route, label: 'Master Data', icon: 'masterdata' as const, permission: 'masterdata.read' },
@@ -754,6 +758,8 @@ function Shell({ actor, user, route, onLogout }: { actor: AdminActor; user: User
       {route === '/employees' && <EmployeesPage user={user} actor={actor}/>}
       {route === '/access' && <AccessPage user={user}/>}
       {route === '/approvals' && <ApprovalsPage user={user} actor={actor}/>}
+      {route === '/festivals' && <FestivalAdminPage user={user}/>}
+      {route === '/social-links' && <SocialLinksPanel user={user}/>}
       {route === '/business' && <BusinessPage user={user} actor={actor}/>}
       {route === '/support' && <SupportPage user={user} actor={actor}/>}
       {route === '/master-data' && <MasterDataPage user={user} actor={actor}/>}

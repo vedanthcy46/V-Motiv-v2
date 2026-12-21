@@ -26,6 +26,7 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../auth/AuthProvider';
 import { customer } from '../services/customer';
+import { markOnboardingJustCompleted } from '../services/youtube-api';
 import { color, radius, space, useAppTheme, type ThemeColors } from '../theme';
 import { friendlyError } from '../format';
 import type { SupportedCity } from '../types';
@@ -83,6 +84,7 @@ export function OnboardingScreen() {
         marketingConsent: marketing,
         termsVersion: 'customer-v2-2026-10',
       });
+      await markOnboardingJustCompleted();
       await refreshProfile();
     } catch (e) {
       setError(friendlyError(e));

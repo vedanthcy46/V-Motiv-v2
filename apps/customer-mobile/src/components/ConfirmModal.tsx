@@ -1,7 +1,8 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   Modal,
   Pressable,
   StyleSheet,
@@ -19,9 +20,11 @@ import {
 } from 'lucide-react-native';
 import { radius, useAppTheme } from '../theme';
 import {
-  dequeueConfirmRequest,
+  addPortalId,
   enqueueConfirmRequest,
   normalizeConfirmOptions,
+  removePortalId,
+  resolveHeadConfirmRequest,
   type ConfirmIconName,
   type ConfirmOptions,
   type QueuedConfirmRequest,
@@ -218,20 +221,22 @@ function ConfirmDialogSurface({
  */
 export function ConfirmModalPortal() {
   const ctx = useContext(ConfirmContext);
+  const registerPortal = ctx?.registerPortal;
+  const unregisterPortal = ctx?.unregisterPortal;
   const [portalId] = useState(() => nextPortalId++);
 
   useEffect(() => {
-    if (!ctx) return undefined;
-    ctx.registerPortal(portalId);
-    return () => ctx.unregisterPortal(portalId);
-  }, [ctx, portalId]);
+    if (!registerPortal || !unregisterPortal) return undefined;
+    registerPortal(portalId);
+    return () => unregisterPortal(portalId);
+  }, [registerPortal, unregisterPortal, portalId]);
 
   if (!ctx || !ctx.active || ctx.topPortalId !== portalId) {
     return null;
   }
 
   return (
-    <View style={styles.portalOverlay}>
+    <View style={styles.portalOverlay} pointerEvents="auto">
       <ConfirmDialogSurface
         active={ctx.active}
         busy={ctx.busy}
@@ -243,13 +248,17 @@ export function ConfirmModalPortal() {
 }
 
 export function ConfirmProvider({ children }: { children: React.ReactNode }) {
+  const queueRef = useRef<QueuedConfirmRequest[]>([]);
+  const actionLockRef = useRef(false);
   const [queue, setQueue] = useState<QueuedConfirmRequest[]>([]);
   const [portals, setPortals] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
 
   const confirm = useCallback<ConfirmFn>((options) => {
     return new Promise<boolean>((resolve) => {
-      setQueue((prev) => enqueueConfirmRequest(prev, options, resolve));
+      const next = enqueueConfirmRequest(queueRef.current, options, resolve);
+      queueRef.current = next;
+      setQueue(next);
     });
   }, []);
 
@@ -259,64 +268,77 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       if (activeConfirmHandler === confirm) {
         activeConfirmHandler = null;
       }
+      const pending = queueRef.current;
+      queueRef.current = [];
+      pending.forEach((item) => item.resolve(false));
     };
   }, [confirm]);
 
   const registerPortal = useCallback((id: number) => {
-    setPortals((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    setPortals((prev) => addPortalId(prev, id));
   }, []);
 
   const unregisterPortal = useCallback((id: number) => {
-    setPortals((prev) => prev.filter((p) => p !== id));
+    setPortals((prev) => removePortalId(prev, id));
   }, []);
 
   const active = queue[0] ?? null;
   const topPortalId = portals.length ? portals[portals.length - 1]! : null;
 
-  const dismissCurrent = useCallback((result: boolean) => {
-    let target: QueuedConfirmRequest | null = null;
-    setQueue((prev) => {
-      const { current, rest } = dequeueConfirmRequest(prev);
-      target = current;
-      return rest;
-    });
-    if (target) {
-      (target as QueuedConfirmRequest).resolve(result);
+  useEffect(() => {
+    if (active) {
+      Keyboard.dismiss();
     }
+  }, [active?.id]);
+
+  const dismissRequest = useCallback((targetId: number, result: boolean) => {
+    const { target, rest } = resolveHeadConfirmRequest(queueRef.current, targetId);
+    if (!target) return;
+    queueRef.current = rest;
+    setQueue(rest);
+    target.resolve(result);
   }, []);
 
   const handleCancel = useCallback(() => {
-    if (busy) return;
-    dismissCurrent(false);
-  }, [busy, dismissCurrent]);
+    if (busy || actionLockRef.current) return;
+    const current = queueRef.current[0];
+    if (!current) return;
+    dismissRequest(current.id, false);
+  }, [busy, dismissRequest]);
 
   const handleConfirm = useCallback(async () => {
-    if (!active || busy) return;
-    if (!active.options.onConfirm) {
-      dismissCurrent(true);
+    const current = queueRef.current[0];
+    if (!current || busy || actionLockRef.current) return;
+    if (!current.options.onConfirm) {
+      dismissRequest(current.id, true);
       return;
     }
+    actionLockRef.current = true;
     setBusy(true);
     try {
-      await active.options.onConfirm();
-      dismissCurrent(true);
+      await current.options.onConfirm();
+      dismissRequest(current.id, true);
     } catch {
-      dismissCurrent(false);
+      dismissRequest(current.id, false);
     } finally {
+      actionLockRef.current = false;
       setBusy(false);
     }
-  }, [active, busy, dismissCurrent]);
+  }, [busy, dismissRequest]);
 
-  const value: ConfirmContextValue = {
-    confirm,
-    active,
-    busy,
-    topPortalId,
-    registerPortal,
-    unregisterPortal,
-    handleCancel,
-    handleConfirm,
-  };
+  const value = useMemo<ConfirmContextValue>(
+    () => ({
+      confirm,
+      active,
+      busy,
+      topPortalId,
+      registerPortal,
+      unregisterPortal,
+      handleCancel,
+      handleConfirm,
+    }),
+    [confirm, active, busy, topPortalId, registerPortal, unregisterPortal, handleCancel, handleConfirm],
+  );
 
   return (
     <ConfirmContext.Provider value={value}>

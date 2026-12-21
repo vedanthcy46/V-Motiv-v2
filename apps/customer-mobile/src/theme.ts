@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { FestivalPalette } from './services/festival-state';
 
 export const THEME_STORAGE_KEY = 'vmotiv.v2.theme-preference';
 
@@ -220,6 +221,7 @@ interface ThemeContextType {
   theme: AppTheme;
   colors: AppThemeColors;
   setMode: (mode: ThemeMode) => Promise<void>;
+  setFestivalPaletteOverride: (palettes: { lightColors: FestivalPalette; darkColors: FestivalPalette } | null) => void;
 }
 
 const defaultTheme: AppTheme = {
@@ -236,12 +238,14 @@ const ThemeContext = createContext<ThemeContextType>({
   theme: defaultTheme,
   colors: darkColors,
   setMode: async () => {},
+  setFestivalPaletteOverride: () => {},
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useColorScheme();
   const [mode, setModeState] = useState<ThemeMode>('system');
   const [hydrated, setHydrated] = useState(false);
+  const [festivalPalettes, setFestivalPaletteOverride] = useState<{ lightColors: FestivalPalette; darkColors: FestivalPalette } | null>(null);
 
   useEffect(() => {
     AsyncStorage.getItem(THEME_STORAGE_KEY)
@@ -260,7 +264,22 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return systemScheme === 'light' ? false : true;
   }, [mode, systemScheme]);
 
-  const colors = isDark ? darkColors : lightColors;
+  const colors = useMemo<AppThemeColors>(() => {
+    const base = isDark ? darkColors : lightColors;
+    if (!festivalPalettes) return base;
+    const fp = isDark ? festivalPalettes.darkColors : festivalPalettes.lightColors;
+    return {
+      ...base,
+      brandAccent: fp.accent || base.brandAccent,
+      border: fp.cardBorder || base.border,
+      navBar: fp.headerBg || base.navBar,
+      tabBar: fp.navBg || base.tabBar,
+      tabBarActive: fp.navActive || base.tabBarActive,
+      tabBarInactive: fp.navInactive || base.tabBarInactive,
+      tabBarBorder: fp.cardBorder || base.tabBarBorder,
+      selectedBorder: fp.cardAccent || base.selectedBorder,
+    };
+  }, [isDark, festivalPalettes]);
 
   const theme = useMemo<AppTheme>(
     () => ({
@@ -287,6 +306,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       theme,
       colors,
       setMode,
+      setFestivalPaletteOverride,
     }),
     [mode, isDark, theme, colors]
   );

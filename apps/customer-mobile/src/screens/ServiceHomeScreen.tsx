@@ -43,6 +43,7 @@ import { CarBrandLogo } from '../components/CarBrandLogo';
 import { BrandLogo } from '../components/BrandLogo';
 import { AuthScreen } from './AuthScreen';
 import { customer } from '../services/customer';
+import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 import type { CustomerAddress } from '../types';
 import {
   createCustomerVehicle,
@@ -1325,6 +1326,8 @@ export function ServiceHomeScreen() {
           </Text>
         </View>
       </View>
+      <FestivalHeaderDecoration />
+      <FestivalBannerCard compact />
 
       <KeyboardAvoider
         style={{ flex: 1 }}

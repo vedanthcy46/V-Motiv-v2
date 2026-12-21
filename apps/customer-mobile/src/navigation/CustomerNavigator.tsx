@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Bookmark, CarFront, CircleUserRound, ClipboardList, House, Warehouse } from 'lucide-react-native';
@@ -40,6 +40,8 @@ import { TAB_BAR_HEIGHT, useTabBarBottomOffset } from '../layout/safe-layout';
 import { hiddenDistance } from '../layout/tab-bar-scroll';
 import { AnimatedTabBar, TabBarVisibilityProvider } from '../components/TabBarVisibility';
 import { useAuth } from '../auth/AuthProvider';
+import { useFestival } from '../components/festival/FestivalProvider';
+import { navigationRef } from './navigationRef';
 import type { RootStack, Tabs } from './types';
 
 const Tab = createBottomTabNavigator<Tabs>();
@@ -52,10 +54,42 @@ const icons = {
   Account: CircleUserRound,
 };
 
+function FestivalRouteBridge() {
+  const { setCurrentRouteName } = useFestival();
+  useEffect(() => {
+    const sync = () => {
+      if (navigationRef.isReady()) {
+        setCurrentRouteName(navigationRef.getCurrentRoute()?.name ?? 'Home');
+      }
+    };
+    sync();
+    const unsubscribe = navigationRef.addListener?.('state', sync);
+    return () => {
+      if (typeof unsubscribe === 'function') {
+        unsubscribe();
+      }
+    };
+  }, [setCurrentRouteName]);
+  return null;
+}
+
 function CustomerTabs() {
   const { theme, isDark } = useAppTheme();
   const { state: authState } = useAuth();
+  const { campaign, screenRule, palette } = useFestival();
   const c = theme.colors;
+  const festiveTabs = Boolean(campaign && screenRule.showDecorations && palette);
+  const tabBg = festiveTabs && palette
+    ? palette.navBg
+    : (isDark ? 'rgba(14, 35, 67, 0.95)' : 'rgba(255, 255, 255, 0.97)');
+  const tabBorder = festiveTabs && palette
+    ? (palette.cardBorder || (isDark ? 'rgba(247, 181, 3, 0.35)' : 'rgba(226, 232, 240, 0.95)'))
+    : (isDark ? 'rgba(247, 181, 3, 0.22)' : 'rgba(226, 232, 240, 0.95)');
+  const activeColor = festiveTabs && palette ? palette.navActive : (isDark ? '#F7B503' : c.tabBarActive);
+  const inactiveColor = festiveTabs && palette ? palette.navInactive : (isDark ? '#8FA3BF' : c.tabBarInactive);
+  const shadowTint = festiveTabs && palette && campaign?.theme.bottomNavStyle.glowEnabled
+    ? palette.accent
+    : (isDark ? '#000000' : '#061A38');
 
   // Spinny-like floating bottom bar positioning:
   // Floats above device safe area with rounded capsule corners, subtle border, and deep elevated shadow
@@ -72,8 +106,8 @@ function CustomerTabs() {
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarHideOnKeyboard: true,
-        tabBarActiveTintColor: isDark ? '#F7B503' : c.tabBarActive,
-        tabBarInactiveTintColor: isDark ? '#8FA3BF' : c.tabBarInactive,
+        tabBarActiveTintColor: activeColor,
+        tabBarInactiveTintColor: inactiveColor,
         tabBarStyle: {
           position: 'absolute',
           left: 16,
@@ -81,17 +115,17 @@ function CustomerTabs() {
           bottom: bottomFloatingInset,
           height: 64,
           borderRadius: 32,
-          backgroundColor: isDark ? 'rgba(14, 35, 67, 0.95)' : 'rgba(255, 255, 255, 0.97)',
-          borderColor: isDark ? 'rgba(247, 181, 3, 0.22)' : 'rgba(226, 232, 240, 0.95)',
+          backgroundColor: tabBg,
+          borderColor: tabBorder,
           borderWidth: 1,
           borderTopWidth: 1,
-          borderTopColor: isDark ? 'rgba(247, 181, 3, 0.22)' : 'rgba(226, 232, 240, 0.95)',
+          borderTopColor: tabBorder,
           paddingTop: 8,
           paddingBottom: 8,
           elevation: 14,
-          shadowColor: isDark ? '#000000' : '#061A38',
+          shadowColor: shadowTint,
           shadowOffset: { width: 0, height: 6 },
-          shadowOpacity: isDark ? 0.45 : 0.12,
+          shadowOpacity: isDark || (festiveTabs && campaign?.theme.bottomNavStyle.glowEnabled) ? 0.45 : 0.12,
           shadowRadius: 16,
         },
         tabBarLabelStyle: { fontSize: 10.5, fontWeight: '700', marginTop: 2 },
@@ -119,7 +153,9 @@ export function CustomerNavigator() {
   const { theme } = useAppTheme();
 
   return (
-    <Stack.Navigator
+    <>
+      <FestivalRouteBridge />
+      <Stack.Navigator
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: theme.colors.background },
@@ -233,5 +269,6 @@ export function CustomerNavigator() {
         options={{ presentation: 'card', animation: 'slide_from_right' }}
       />
     </Stack.Navigator>
+    </>
   );
 }

@@ -60,3 +60,23 @@ export function dequeueConfirmRequest(
   const [current, ...rest] = queue;
   return { current: current ?? null, rest };
 }
+
+export function resolveHeadConfirmRequest(
+  queue: QueuedConfirmRequest[],
+  expectedId: number,
+): { target: QueuedConfirmRequest | null; rest: QueuedConfirmRequest[] } {
+  const head = queue[0];
+  if (!head || head.id !== expectedId) {
+    return { target: null, rest: queue };
+  }
+  return { target: head, rest: queue.slice(1) };
+}
+
+export function addPortalId(portals: number[], id: number): number[] {
+  return portals.includes(id) ? portals : [...portals, id];
+}
+
+export function removePortalId(portals: number[], id: number): number[] {
+  if (!portals.includes(id)) return portals;
+  return portals.filter((p) => p !== id);
+}

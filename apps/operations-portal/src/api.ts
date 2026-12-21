@@ -554,6 +554,13 @@ export type HomeContentItem = {
 
 export type UploadSignature = { cloudName: string; apiKey: string; timestamp: number; folder: string; signature: string };
 
+import type {
+  FestivalAssetItem,
+  FestivalCampaignDto,
+  FestivalStatus,
+  FestivalTemplatePreset,
+} from '@vmotiv/ui';
+
 export const homeContentApi = {
   list: (u: User) => call<{ items: HomeContentItem[] }>(u, '/operations/home-content'),
   create: (u: User, body: unknown) => call<HomeContentItem>(u, '/operations/home-content', { method: 'POST', body: JSON.stringify(body) }),
@@ -564,4 +571,18 @@ export const homeContentApi = {
   move: (u: User, id: string, direction: 'UP' | 'DOWN') => call<{ moved: boolean }>(u, `/operations/home-content/${id}/move`, { method: 'POST', body: JSON.stringify({ direction }) }),
   remove: (u: User, id: string) => call<{ deleted: boolean }>(u, `/operations/home-content/${id}`, { method: 'DELETE' }),
   uploadSignature: (u: User) => call<UploadSignature>(u, '/operations/home-content/upload-signature', { method: 'POST' }),
+};
+
+export const festivalsApi = {
+  templates: (u: User) => call<{ templates: FestivalTemplatePreset[] }>(u, '/operations/festivals/templates'),
+  list: (u: User, status?: FestivalStatus) =>
+    call<{ items: FestivalCampaignDto[] }>(u, `/operations/festivals${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  detail: (u: User, id: string) => call<FestivalCampaignDto>(u, `/operations/festivals/${id}`),
+  create: (u: User, body: unknown) => call<FestivalCampaignDto>(u, '/operations/festivals', { method: 'POST', body: JSON.stringify(body) }),
+  update: (u: User, id: string, body: unknown) => call<FestivalCampaignDto>(u, `/operations/festivals/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  uploadSignature: (u: User) => call<UploadSignature>(u, '/operations/festivals/upload-signature', { method: 'POST' }),
+  addAsset: (u: User, id: string, body: unknown) => call<FestivalAssetItem>(u, `/operations/festivals/${id}/assets`, { method: 'POST', body: JSON.stringify(body) }),
+  removeAsset: (u: User, id: string, assetId: string) => call<{ deleted: boolean }>(u, `/operations/festivals/${id}/assets/${assetId}`, { method: 'DELETE' }),
+  submit: (u: User, id: string) => call<FestivalCampaignDto>(u, `/operations/festivals/${id}/submit`, { method: 'POST' }),
+  remove: (u: User, id: string) => call<{ deleted: boolean }>(u, `/operations/festivals/${id}`, { method: 'DELETE' }),
 };

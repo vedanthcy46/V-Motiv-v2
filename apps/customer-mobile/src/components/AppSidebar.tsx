@@ -25,7 +25,7 @@ import {
   PanResponder,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { confirmAction } from './ConfirmModal';
+import { confirmAction, ConfirmModalPortal } from './ConfirmModal';
 import {
   ArrowRight,
   X,
@@ -55,6 +55,7 @@ import { navigate, navigateToTab } from '../navigation/navigationRef';
 import type { Tabs, RootStack } from '../navigation/types';
 import { safeBottom } from '../layout/safe-layout';
 import { INSPECTION_POINT } from '../constants/inspection';
+import { useFestival } from './festival/FestivalProvider';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const DRAWER_WIDTH = Math.min(324, SCREEN_WIDTH * 0.84);
@@ -94,6 +95,8 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
   const { theme, isDark } = useAppTheme();
   const c = theme.colors;
   const { state, profile, signOut } = useAuth();
+  const { campaign, palette, screenRule } = useFestival();
+  const festiveDrawer = Boolean(campaign && palette && screenRule.showDecorations);
 
   const drawerAnim = useRef(new Animated.Value(0)).current;
 
@@ -354,8 +357,8 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
                   styles.drawerSheet,
                   {
                     width: DRAWER_WIDTH,
-                    backgroundColor: c.background,
-                    borderRightColor: c.border,
+                    backgroundColor: festiveDrawer && palette ? palette.navBg : c.background,
+                    borderRightColor: festiveDrawer && palette ? (palette.cardBorder || c.border) : c.border,
                     transform: [{ translateX: drawerTranslateX }],
                     paddingTop: Math.max(insets.top, 14),
                     paddingBottom: safeBottom(insets.bottom, 14),
@@ -363,16 +366,16 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
                 ]}
               >
                 {/* ── Header ── */}
-                <View style={[styles.drawerHeader, { borderBottomColor: c.divider }]}>
+                <View style={[styles.drawerHeader, { borderBottomColor: festiveDrawer && palette ? (palette.cardBorder || c.divider) : c.divider }]}>
                   <View style={{ flex: 1 }}>
                     <View style={styles.brandRow}>
                       <Text style={[styles.brandTitle, { color: c.textPrimary }]}>V MOTIV</Text>
-                      <View style={[styles.brandPill, { backgroundColor: c.brandAccent }]}>
+                      <View style={[styles.brandPill, { backgroundColor: festiveDrawer && palette ? palette.accent : c.brandAccent }]}>
                         <Text style={[styles.brandPillText, { color: c.brandNavy }]}>AUTO CARE</Text>
                       </View>
                     </View>
                     <Text style={[styles.brandTagline, { color: c.textSecondary }]}>
-                      Service · Certified Cars · Mobility
+                      {festiveDrawer && campaign ? `${campaign.name} · ` : ''}Service · Certified Cars · Mobility
                     </Text>
                   </View>
 
@@ -610,6 +613,7 @@ export function SidebarProvider({ children }: SidebarProviderProps) {
                 </View>
               </Animated.View>
             </View>
+            {isOpen ? <ConfirmModalPortal /> : null}
           </Modal>
         )}
       </View>

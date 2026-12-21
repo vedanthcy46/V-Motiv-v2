@@ -15,6 +15,7 @@ import {
   Bookmark,
   Car,
   Compass,
+  ExternalLink,
   QrCode,
   CheckCircle2,
   ChevronRight,
@@ -23,6 +24,7 @@ import {
   LogOut,
   MapPin,
   Moon,
+  Play,
   RotateCcw,
   Share2,
   Shield,
@@ -34,6 +36,9 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { AppIntroScreen } from '../components/AppIntroScreen';
 import { confirmAction } from '../components/ConfirmModal';
+import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
+import { fetchPublicYouTubeConfig, openOfficialYouTubeChannel, readCachedYouTubeConfig } from '../services/youtube-api';
+import { canShowProfileYouTube, type PublicYouTubeConfig } from '../services/youtube-state';
 import { canRateApp, openRatePage, shareApp } from '../services/app-feedback';
 import { openAppLink } from '../services/notifications';
 import { NotificationsModal } from '../components/NotificationsModal';
@@ -64,6 +69,20 @@ export function AccountScreen() {
   const [tourOpen, setTourOpen] = useState(false);
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [youtubeConfig, setYoutubeConfig] = useState<PublicYouTubeConfig | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void readCachedYouTubeConfig().then((cached) => {
+      if (active && cached) setYoutubeConfig(cached);
+    });
+    void fetchPublicYouTubeConfig().then((fresh) => {
+      if (active && fresh) setYoutubeConfig(fresh);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadNotifications = useCallback(async () => {
     try {
@@ -205,6 +224,7 @@ export function AccountScreen() {
             <Text style={[styles.verifiedAccountText, { color: c.brandAccent }]}>SIGN IN</Text>
           </View>
         </View>
+        <FestivalHeaderDecoration />
         <AuthScreen includeTopInset={false} showHeader={false} />
       </View>
     );
@@ -233,6 +253,7 @@ export function AccountScreen() {
           <Text style={[styles.verifiedAccountText, { color: c.brandAccent }]}>VERIFIED ACCOUNT</Text>
         </View>
       </View>
+      <FestivalHeaderDecoration />
 
       <ScrollView
         {...tabBarScroll}
@@ -242,6 +263,7 @@ export function AccountScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
+        <FestivalBannerCard compact />
         {/* User Profile Card */}
         <View style={[styles.userCard, { backgroundColor: c.surface, borderColor: c.border }]}>
           <View style={[styles.avatar, { backgroundColor: c.surfaceSecondary, borderColor: c.brandAccent }]}>
@@ -502,6 +524,54 @@ export function AccountScreen() {
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* Section: Follow V MOTIV on YouTube */}
+        {canShowProfileYouTube(youtubeConfig) && youtubeConfig ? (
+          <View style={styles.sectionWrap}>
+            <Text style={[styles.sectionHeader, { color: c.textMuted }]}>FOLLOW V MOTIV ON YOUTUBE</Text>
+            <View
+              style={[
+                styles.youtubeCard,
+                {
+                  backgroundColor: isDark ? '#0B2142' : c.surface,
+                  borderColor: isDark ? 'rgba(247, 181, 3, 0.35)' : c.border,
+                },
+              ]}
+            >
+              <View style={styles.youtubeTopRow}>
+                <View style={styles.youtubePlayBox} accessibilityElementsHidden>
+                  <Play size={17} color="#FFFFFF" fill="#FFFFFF" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.youtubeTitle, { color: c.textPrimary }]}>
+                    {youtubeConfig.displayName || 'Official V MOTIV YouTube channel'}
+                  </Text>
+                  {youtubeConfig.channelHandle ? (
+                    <Text style={[styles.youtubeHandle, { color: isDark ? c.brandAccent : c.brandNavy }]}>
+                      {youtubeConfig.channelHandle}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+
+              <Text style={[styles.youtubeSupporting, { color: c.textSecondary }]}>
+                Explore vehicle tips, useful updates and more.
+              </Text>
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={`Visit YouTube Channel ${youtubeConfig.channelHandle || youtubeConfig.channelName}`}
+                onPress={() => void openOfficialYouTubeChannel(youtubeConfig.channelUrl)}
+                style={[styles.youtubeCtaBtn, { backgroundColor: c.brandAccent }]}
+              >
+                <Play size={14} color={c.brandNavy} fill={c.brandNavy} />
+                <Text style={[styles.youtubeCtaText, { color: c.brandNavy }]}>Visit YouTube Channel</Text>
+                <ExternalLink size={14} color={c.brandNavy} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
 
         {/* Section: Support & Legal */}
         <View style={styles.sectionWrap}>
@@ -846,5 +916,51 @@ const styles = StyleSheet.create({
     color: '#ef4444',
     fontSize: 11,
     fontWeight: '800',
+  },
+  youtubeCard: {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    padding: space.lg,
+    gap: space.sm,
+  },
+  youtubeTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+  },
+  youtubePlayBox: {
+    width: 44,
+    height: 32,
+    borderRadius: 9,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  youtubeTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  youtubeHandle: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  youtubeSupporting: {
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  youtubeCtaBtn: {
+    marginTop: space.xs,
+    minHeight: 44,
+    borderRadius: radius.md,
+    paddingHorizontal: space.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  youtubeCtaText: {
+    fontSize: 13.5,
+    fontWeight: '900',
   },
 });

@@ -5,6 +5,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ArrowLeft, CheckCircle2, Phone } from 'lucide-react-native';
 import { useAuth } from '../auth/AuthProvider';
 import { useAppTheme } from '../theme';
+import { FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 import { CustomerButton } from '../components/customer-ui';
 import { confirmAction } from '../components/ConfirmModal';
 import { FormField, FormFooter, KeyboardAwareFormScreen } from '../components/KeyboardAwareFormScreen';
@@ -97,12 +98,15 @@ export function ScrapRequestScreen({ navigation, route }: Props) {
   };
 
   const header = (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingTop: insets.top + 6, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: c.border, backgroundColor: c.background }}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => navigation.goBack()} hitSlop={8} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
-        <ArrowLeft size={22} color={c.textPrimary} />
-      </Pressable>
-      <Text accessibilityRole="header" style={{ color: c.textPrimary, fontSize: 18, fontWeight: '800' }}>Scrap a car</Text>
-    </View>
+    <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingTop: insets.top + 6, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: c.border, backgroundColor: c.background }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => navigation.goBack()} hitSlop={8} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+          <ArrowLeft size={22} color={c.textPrimary} />
+        </Pressable>
+        <Text accessibilityRole="header" style={{ color: c.textPrimary, fontSize: 18, fontWeight: '800' }}>Scrap a car</Text>
+      </View>
+      <FestivalHeaderDecoration />
+    </>
   );
 
   if (state !== 'signed-in') {

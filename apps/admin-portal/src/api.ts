@@ -1,4 +1,5 @@
 import type { User } from 'firebase/auth';
+import type { FestivalCampaignDto, FestivalStatus } from '@vmotiv/ui';
 import type {
   ActivityMonitorPage,
   RentalKmPolicy,
@@ -179,4 +180,46 @@ export const adminApi = {
     call<Record<string, any>>(user, '/admin/connect-safety/policy', { method: 'PUT', body: JSON.stringify({ content, reason }) }),
   connectSafetyRunRetention: (user: User, reason: string) =>
     call<{ expiredMessagesRedacted: number; expiredIpSignalsScrubbed: number; expiredRecordingsDeleted: number; expiredSessionsClosed: number }>(user, '/admin/connect-safety/retention/sweep', { method: 'POST', body: JSON.stringify({ reason }) }),
+
+  // Festival Experience Approval & Publishing
+  festivals: (user: User, status?: FestivalStatus) =>
+    call<{ items: FestivalCampaignDto[] }>(user, `/admin/festivals${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  festivalDetail: (user: User, id: string) =>
+    call<FestivalCampaignDto>(user, `/admin/festivals/${id}`),
+  approveFestival: (user: User, id: string, reason?: string) =>
+    call<FestivalCampaignDto>(user, `/admin/festivals/${id}/approve`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) }),
+  rejectFestival: (user: User, id: string, reason: string) =>
+    call<FestivalCampaignDto>(user, `/admin/festivals/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  publishFestival: (user: User, id: string) =>
+    call<FestivalCampaignDto>(user, `/admin/festivals/${id}/publish`, { method: 'POST' }),
+  pauseFestival: (user: User, id: string, reason?: string) =>
+    call<FestivalCampaignDto>(user, `/admin/festivals/${id}/pause`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) }),
+  resumeFestival: (user: User, id: string) =>
+    call<FestivalCampaignDto>(user, `/admin/festivals/${id}/resume`, { method: 'POST' }),
+  cancelFestival: (user: User, id: string, reason?: string) =>
+    call<FestivalCampaignDto>(user, `/admin/festivals/${id}/cancel`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}) }),
+  updateFestivalPriority: (user: User, id: string, priority: number, reason: string) =>
+    call<FestivalCampaignDto>(user, `/admin/festivals/${id}/priority`, { method: 'PATCH', body: JSON.stringify({ priority, reason }) }),
+
+  // Brand Social Links & Official YouTube Channel
+  youtubeConfig: (user: User) =>
+    call<{
+      channelKey: 'youtube';
+      configured: boolean;
+      channelName: string;
+      displayName: string;
+      channelHandle: string | null;
+      channelUrl: string | null;
+      profileVisible: boolean;
+      onboardingVisible: boolean;
+      invitationHeading: string;
+      invitationDescription: string;
+      ctaLabel: string;
+      frequencyPolicy: 'ONCE_AFTER_SIGNUP' | 'ALLOW_ONE_REMINDER' | 'DISABLED';
+      publishedAt: string | null;
+      updatedAt: string | null;
+      stats: { shown: number; openedChannel: number; dismissed: number; remindLater: number };
+    }>(user, '/admin/social-links/youtube'),
+  saveYoutubeConfig: (user: User, input: Record<string, unknown>) =>
+    call(user, '/admin/social-links/youtube', { method: 'PUT', body: JSON.stringify(input) }),
 };

@@ -41,6 +41,7 @@ import type { SupportedCity, VehicleSummary } from '../types';
 import { useAppTheme, radius, space } from '../theme';
 import { buildKmOptions, buildPriceOptions, buildYearOptions, priceBoundsFromKey, type InventoryFacets } from '../services/inventory-facets';
 import { useTabBarScroll } from '../components/TabBarVisibility';
+import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 import { useTabScreenBottomPadding, safeBottom } from '../layout/safe-layout';
 import { friendlyError } from '../format';
 import { useAuth } from '../auth/AuthProvider';
@@ -706,6 +707,8 @@ export function ExploreScreen({ navigation }: { navigation: Nav }) {
             ) : null
           }
         />
+        <FestivalHeaderDecoration />
+        <FestivalBannerCard compact />
 
         {/* Search Bar */}
         <View style={[styles.searchBar, { backgroundColor: c.inputBackground, borderColor: c.inputBorder }]}>

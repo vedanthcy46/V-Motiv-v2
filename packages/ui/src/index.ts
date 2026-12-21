@@ -34,3 +34,22 @@ export { LiveChangeBar, mountLiveChangeBar, registerViewHandler, type LiveChange
 export { createApiClient, resolveApiBase, ApiError, describeApiError, type ApiClient, type ApiClientOptions, type RequestOptions } from './api/client';
 export { MfaChallengeModal } from './auth/MfaChallengeModal';
 export { enhanceLegacyOverlays } from './hooks/legacyOverlays';
+export { FestivalMobilePreview, type FestivalMobilePreviewProps } from './festivals/FestivalMobilePreview';
+export {
+  FESTIVAL_EFFECT_LABELS,
+  FESTIVAL_SCREEN_LABELS,
+  OFFICIAL_BRAND,
+  type FestivalAnimationEffect,
+  type FestivalAssetItem,
+  type FestivalAssetKind,
+  type FestivalAuditItem,
+  type FestivalCampaignDto,
+  type FestivalGreetingMode,
+  type FestivalPalette,
+  type FestivalScreenConfigItem,
+  type FestivalScreenKey,
+  type FestivalStatus,
+  type FestivalTemplateKey,
+  type FestivalTemplatePreset,
+  type FestivalThemeConfigPayload,
+} from './festivals/types';

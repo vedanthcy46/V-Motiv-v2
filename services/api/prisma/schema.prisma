@@ -619,6 +619,8 @@ model User {
   blocksReceived            CommunicationBlock[]           @relation("CommBlockedUser")
   abuseReportsFiled         AbuseReport[]                  @relation("AbuseReporterUser")
   abuseReportsAgainst       AbuseReport[]                  @relation("AbuseReportedUser")
+  festivalInteractions      FestivalUserInteraction[]
+  onboardingInteractions    CustomerOnboardingInteraction[]
 }
 
 model CustomerAddress {
@@ -3997,4 +3999,199 @@ model CommunicationWebhookEvent {
 
   @@unique([provider, providerEventId])
   @@index([createdAt])
+}
+
+// =============================================================================
+// FESTIVAL EXPERIENCE ENGINE & BRAND SOCIAL / YOUTUBE CONFIGURATION
+// =============================================================================
+
+enum FestivalCampaignStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  EXPIRED
+  REJECTED
+  CANCELLED
+}
+
+enum FestivalGreetingMode {
+  FULL_SCREEN
+  HOME_BANNER
+  COMPACT_PROMO
+  DECORATIONS_ONLY
+  SCREEN_BANNER
+  ANIMATION_ONLY
+}
+
+enum FestivalAssetKind {
+  BANNER
+  GREETING_ARTWORK
+  BACKGROUND_ARTWORK
+  DECORATIVE_ICON
+}
+
+enum OnboardingPromptState {
+  NOT_SHOWN
+  SHOWN
+  OPENED_CHANNEL
+  DISMISSED
+  REMIND_LATER
+}
+
+model FestivalCampaign {
+  id                String                 @id @default(uuid()) @db.Uuid
+  name              String
+  category          String
+  templateKey       String                 @default("CUSTOM")
+  description       String?
+  internalReference String?
+  status            FestivalCampaignStatus @default(DRAFT)
+  startsAt          DateTime
+  endsAt            DateTime
+  timezone          String                 @default("Asia/Kolkata")
+  priority          Int                    @default(10)
+  targetAudience    String                 @default("ALL")
+  targetCities      String[]               @default([])
+  minAppVersion     String?
+  maxAppVersion     String?
+  rejectionReason   String?
+  createdById       String                 @db.Uuid
+  updatedById       String?                @db.Uuid
+  submittedById     String?                @db.Uuid
+  submittedAt       DateTime?
+  approvedById      String?                @db.Uuid
+  approvedAt        DateTime?
+  publishedById     String?                @db.Uuid
+  publishedAt       DateTime?
+  pausedById        String?                @db.Uuid
+  pausedAt          DateTime?
+  cancelledById     String?                @db.Uuid
+  cancelledAt       DateTime?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  theme         FestivalThemeConfig?
+  assets        FestivalAsset[]
+  screenConfigs FestivalScreenConfig[]
+  audits        FestivalAuditEvent[]
+  interactions  FestivalUserInteraction[]
+
+  @@index([status, priority, startsAt, endsAt])
+  @@index([createdAt])
+}
+
+model FestivalThemeConfig {
+  id         String           @id @default(uuid()) @db.Uuid
+  campaignId String           @unique @db.Uuid
+  config     Json
+  updatedAt  DateTime         @updatedAt
+
+  campaign FestivalCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+}
+
+model FestivalAsset {
+  id          String            @id @default(uuid()) @db.Uuid
+  campaignId  String            @db.Uuid
+  kind        FestivalAssetKind
+  url         String
+  label       String?
+  mimeType    String?
+  width       Int?
+  height      Int?
+  createdById String            @db.Uuid
+  createdAt   DateTime          @default(now())
+
+  campaign FestivalCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, kind])
+}
+
+model FestivalScreenConfig {
+  id                String  @id @default(uuid()) @db.Uuid
+  campaignId        String  @db.Uuid
+  screenKey         String
+  enabled           Boolean @default(true)
+  showDecorations   Boolean @default(true)
+  showAnimations    Boolean @default(true)
+  showBanner        Boolean @default(false)
+  bannerTitle       String?
+  bannerSubtitle    String?
+  decorationVariant String?
+
+  campaign FestivalCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, screenKey])
+}
+
+model FestivalAuditEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  campaignId String   @db.Uuid
+  actorId    String   @db.Uuid
+  action     String
+  reason     String?
+  fromStatus String?
+  toStatus   String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  campaign FestivalCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, createdAt])
+}
+
+model FestivalUserInteraction {
+  id         String   @id @default(uuid()) @db.Uuid
+  campaignId String   @db.Uuid
+  userId     String?  @db.Uuid
+  deviceKey  String?
+  eventType  String
+  screenKey  String?
+  createdAt  DateTime @default(now())
+
+  campaign FestivalCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  user     User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId, eventType, createdAt])
+  @@index([campaignId, userId])
+  @@index([campaignId, deviceKey])
+}
+
+model BrandSocialConfig {
+  channelKey            String    @id @default("youtube")
+  channelName           String    @default("V MOTIV")
+  displayName           String    @default("Official V MOTIV YouTube channel")
+  channelHandle         String?
+  channelUrl            String?
+  profileVisible        Boolean   @default(true)
+  onboardingVisible     Boolean   @default(true)
+  invitationHeading     String    @default("Stay Connected with V MOTIV!")
+  invitationDescription String    @default("Subscribe to our YouTube channel for useful car tips, vehicle updates, buying and selling guidance, and more.")
+  ctaLabel              String    @default("Visit Our YouTube Channel")
+  frequencyPolicy       String    @default("ONCE_AFTER_SIGNUP")
+  publishedAt           DateTime?
+  updatedById           String?   @db.Uuid
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+
+model CustomerOnboardingInteraction {
+  id              String                @id @default(uuid()) @db.Uuid
+  userId          String                @db.Uuid
+  promptKey       String                @default("youtube_subscribe")
+  state           OnboardingPromptState @default(NOT_SHOWN)
+  shownCount      Int                   @default(0)
+  lastShownAt     DateTime?
+  openedChannelAt DateTime?
+  dismissedAt     DateTime?
+  remindAfterAt   DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, promptKey])
+  @@index([promptKey, state])
 }

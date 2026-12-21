@@ -38,7 +38,11 @@ import { parsePlatform, readAppConfig } from './app-config.js';
 import { createSalesRouter } from './sales-router.js';
 import { requestTiming } from './request-timing.js';
 import { createHomeContentManageRouter, createHomeContentPublicRouter, type HomeContentStore } from './home-content.js';
-import { signDirectUpload } from './cloudinary.js';
+import { cloudinaryCloudName, signDirectUpload } from './cloudinary.js';
+import { FestivalStore } from './festivals/store.js';
+import { createFestivalAdminRouter, createFestivalOperationsRouter, createFestivalPublicRouter } from './festivals/router.js';
+import { BrandSocialStore } from './brand-social/store.js';
+import { createBrandSocialAdminRouter, createBrandSocialCustomerRouter, createBrandSocialPublicRouter } from './brand-social/router.js';
 import { createScrapRequestRouter, type ScrapRequestStore } from './scrap-requests.js';
 import type { SalesStore } from './sales-store.js';
 import { createFinanceAcquisitionRouter, createInspectorRouter, createInspectionReviewRouter, createOperationsInspectionRouter } from './inspection-router.js';
@@ -168,6 +172,8 @@ export function createApp(deps: {
   employeePortalOrigins?: string[];
   scrap?: ScrapRequestStore;
   homeContent?: HomeContentStore;
+  festivals?: FestivalStore;
+  brandSocial?: BrandSocialStore;
   /**
    * Send queued emails after the response instead of before it. A drain is several database round trips and then a call to the email
    * provider, which a person was waiting through at sign-in and on every booking. Only for a long-running server: a serverless host may stop
@@ -364,10 +370,17 @@ export function createApp(deps: {
   const connectLivePath = /\/calls\/[^/]+\/(signals|realtime-ticket)\/?$/;
   const connectPublicLimiter: RequestHandler = (req, res, next) => (connectLivePath.test(req.path) ? connectPublicLiveLimiter(req, res, next) : connectPublicBaseLimiter(req, res, next));
 
-  // Home content management (Operations). Must come before the generic /operations router below, which would otherwise answer first.
+  // Home content & Festival Experience management (Operations). Must come before the generic /operations router below.
+  const festivalStore = deps.festivals ?? (deps.db ? new FestivalStore(deps.db, cloudinaryCloudName) : undefined);
+  const brandSocialStore = deps.brandSocial ?? (deps.db ? new BrandSocialStore(deps.db) : undefined);
+
   if (deps.homeContent && deps.db) {
     const manageHome = createHomeContentManageRouter({ verify: deps.verify, db: deps.db, store: deps.homeContent, signUpload: () => signDirectUpload('home-content') });
     for (const prefix of ['/api/v2/operations/home-content', '/api/v1/operations/home-content', '/api/operations/home-content', '/operations/home-content']) app.use(prefix, standardLimiter, manageHome);
+  }
+  if (festivalStore && deps.db) {
+    const manageFestivals = createFestivalOperationsRouter({ verify: deps.verify, db: deps.db, store: festivalStore, signUpload: () => signDirectUpload('festivals') });
+    for (const prefix of ['/api/v2/operations/festivals', '/api/v1/operations/festivals', '/api/operations/festivals', '/operations/festivals']) app.use(prefix, standardLimiter, manageFestivals);
   }
 
   if (deps.inspection) {
@@ -452,6 +465,36 @@ export function createApp(deps: {
       app.use(prefix, safetyLimiter, connectSafetyAdminRouter);
     }
   }
+  if (deps.admin && festivalStore) {
+    const festivalAdminRouter = createFestivalAdminRouter({
+      verify: deps.verify,
+      admin: deps.admin,
+      store: festivalStore,
+    });
+    for (const prefix of [
+      '/api/v2/admin/festivals',
+      '/api/v1/admin/festivals',
+      '/api/admin/festivals',
+      '/admin/festivals',
+    ]) {
+      app.use(prefix, standardLimiter, festivalAdminRouter);
+    }
+  }
+  if (deps.admin && brandSocialStore) {
+    const brandSocialAdminRouter = createBrandSocialAdminRouter({
+      verify: deps.verify,
+      admin: deps.admin,
+      store: brandSocialStore,
+    });
+    for (const prefix of [
+      '/api/v2/admin/social-links',
+      '/api/v1/admin/social-links',
+      '/api/admin/social-links',
+      '/admin/social-links',
+    ]) {
+      app.use(prefix, standardLimiter, brandSocialAdminRouter);
+    }
+  }
   if (deps.admin && deps.adminWebOrigin && deps.revokeTokens) {
     const adminRouter = createAdminRouter({
       verify: deps.verify,
@@ -487,6 +530,26 @@ export function createApp(deps: {
   // Home-screen banners and hub media: read publicly by the apps (managed through the routes mounted above).
   if (deps.homeContent && deps.db) {
     unifiedApiRouter.use(createHomeContentPublicRouter({ store: deps.homeContent, limiter: createLimiter({ windowMs: 60_000, limit: 120 }) }));
+  }
+
+  // App-wide Festival Experience & Official YouTube / Brand Social endpoints.
+  if (festivalStore && deps.db) {
+    unifiedApiRouter.use(createFestivalPublicRouter({
+      verify: deps.verify,
+      db: deps.db,
+      store: festivalStore,
+      limiter: createLimiter({ windowMs: 60_000, limit: 120 }),
+    }));
+  }
+  if (brandSocialStore) {
+    unifiedApiRouter.use(createBrandSocialPublicRouter({
+      store: brandSocialStore,
+      limiter: createLimiter({ windowMs: 60_000, limit: 120 }),
+    }));
+    unifiedApiRouter.use(createBrandSocialCustomerRouter({
+      verify: deps.verify,
+      store: brandSocialStore,
+    }));
   }
 
   // Vehicle scrapping: a customer asks, sales is notified and phones them. Staff handle the requests through /sales/scrap-requests.
