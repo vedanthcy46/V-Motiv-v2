@@ -572,6 +572,82 @@ function adminManagedHubFilter(): Prisma.ServiceHubWhereInput {
   };
 }
 
+async function syncActiveAdminBranchesToServiceHubs(db: PrismaClient): Promise<void> {
+  const branchClient = (db as unknown as { branch?: PrismaClient['branch'] }).branch;
+  const hubClient = (db as unknown as { serviceHub?: PrismaClient['serviceHub'] }).serviceHub;
+  if (typeof branchClient?.findMany !== 'function' || typeof hubClient?.upsert !== 'function') return;
+
+  const branches = await branchClient.findMany({
+    where: { active: true },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      city: true,
+      address: true,
+      active: true,
+      supportsService: true,
+      supportsRentals: true,
+      serviceHub: {
+        select: {
+          id: true,
+          branchId: true,
+          code: true,
+          name: true,
+          city: true,
+          address: true,
+          isActive: true,
+          supportsService: true,
+          supportsRentals: true,
+        },
+      },
+    },
+  }).catch(() => []);
+
+  for (const branch of branches) {
+    const expectedAddress = branch.address?.trim() || `${branch.city} Hub Facility`;
+    const linked = branch.serviceHub;
+    if (
+      linked &&
+      linked.branchId === branch.id &&
+      linked.code === branch.code &&
+      linked.name === branch.name &&
+      linked.city === branch.city &&
+      linked.address === expectedAddress &&
+      linked.isActive === branch.active &&
+      linked.supportsService === branch.supportsService &&
+      linked.supportsRentals === branch.supportsRentals
+    ) {
+      continue;
+    }
+
+    await hubClient.upsert({
+      where: { code: branch.code },
+      update: {
+        branchId: branch.id,
+        name: branch.name,
+        city: branch.city,
+        address: expectedAddress,
+        isActive: branch.active,
+        supportsService: branch.supportsService,
+        supportsRentals: branch.supportsRentals,
+      },
+      create: {
+        branchId: branch.id,
+        code: branch.code,
+        name: branch.name,
+        city: branch.city,
+        address: expectedAddress,
+        isActive: branch.active,
+        supportsService: branch.supportsService,
+        supportsRentals: branch.supportsRentals,
+      },
+    }).catch((err: unknown) => {
+      console.warn('[SERVICE_HUB_BRANCH_SYNC_WARN]', branch.code, err instanceof Error ? err.message : err);
+    });
+  }
+}
+
 export const DEFAULT_SERVICE_HUBS = [
   {
     code: 'HUB-CHN-01',
@@ -790,6 +866,8 @@ export class PrismaServiceStore {
           },
           data: { isActive: false },
         }).catch(() => {});
+
+        await syncActiveAdminBranchesToServiceHubs(this.db);
 
         if (templateCount >= DEFAULT_SERVICE_CATEGORIES.length) {
           this.isSeeded = true;
@@ -1195,10 +1273,17 @@ export class PrismaServiceStore {
         where.city = { equals: city.trim(), mode: 'insensitive' };
       }
     }
-    const hubs = await this.db.serviceHub.findMany({
+    let hubs = await this.db.serviceHub.findMany({
       where,
       orderBy: { name: 'asc' },
     });
+    if (hubs.length === 0) {
+      await syncActiveAdminBranchesToServiceHubs(this.db);
+      hubs = await this.db.serviceHub.findMany({
+        where,
+        orderBy: { name: 'asc' },
+      });
+    }
     return hubs.map(h => ({
       id: h.id,
       code: h.code,

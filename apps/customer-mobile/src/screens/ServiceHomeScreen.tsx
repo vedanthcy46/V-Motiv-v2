@@ -111,6 +111,8 @@ export function ServiceHomeScreen() {
   const [vehicles, setVehicles] = useState<CustomerVehicle[]>([]);
   const [categories, setCategories] = useState<ServiceIssueCategory[]>([]);
   const [hubs, setHubs] = useState<ServiceHub[]>([]);
+  const [loadingHubs, setLoadingHubs] = useState(false);
+  const [hubsError, setHubsError] = useState<string | null>(null);
   const [slots, setSlots] = useState<SlotCapacity[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
 
@@ -173,8 +175,8 @@ export function ServiceHomeScreen() {
     }));
   };
 
-  const cityHubs = useMemo(() => {
-    if (!hubs.length) return [];
+  const cityHubMatch = useMemo(() => {
+    if (!hubs.length) return { list: [] as ServiceHub[], matchedCity: false };
     const normalized = (userCity || '').toLowerCase().trim();
     const filtered = hubs.filter(h => {
       const hCity = h.city.toLowerCase().trim();
@@ -183,19 +185,66 @@ export function ServiceHomeScreen() {
           (hCity.includes('bengaluru') || hCity.includes('bangalore'))) return true;
       return false;
     });
-    return filtered.length > 0 ? filtered : hubs;
+    return filtered.length > 0
+      ? { list: filtered, matchedCity: true }
+      : { list: hubs, matchedCity: false };
   }, [hubs, userCity]);
+  const cityHubs = cityHubMatch.list;
+
+  const pickPreferredHub = useCallback((hList: ServiceHub[]): ServiceHub | null => {
+    if (!hList.length) return null;
+    const normalized = (userCity || '').toLowerCase().trim();
+    const cityMatch = hList.find(h => {
+      const hCity = h.city.toLowerCase().trim();
+      return hCity === normalized ||
+        ((normalized.includes('bengaluru') || normalized.includes('bangalore')) &&
+         (hCity.includes('bengaluru') || hCity.includes('bangalore')));
+    });
+    return cityMatch || hList[0] || null;
+  }, [userCity]);
+
+  const refreshHubs = useCallback(async () => {
+    setLoadingHubs(true);
+    setHubsError(null);
+    try {
+      const hList = await fetchServiceHubs();
+      setHubs(hList);
+      setSelectedHub(prev => {
+        if (prev && hList.some(h => h.id === prev.id)) return prev;
+        return pickPreferredHub(hList);
+      });
+    } catch (err: any) {
+      const message = typeof err?.message === 'string' && err.message.trim()
+        ? err.message.trim()
+        : 'Could not reach service hubs right now.';
+      console.warn('[SERVICE_HOME_HUBS_ERROR]', message);
+      setHubsError(message);
+    } finally {
+      setLoadingHubs(false);
+    }
+  }, [pickPreferredHub]);
 
   // Load initial data
   const loadData = useCallback(async () => {
+    setHubsError(null);
     try {
       const [vList, cList, hList] = await Promise.all([
         fetchCustomerVehicles().catch(err => {
           console.warn('[SERVICE_HOME_VEHICLES_WARN]', err?.message || err);
           return [];
         }),
-        fetchServiceCategories(),
-        fetchServiceHubs(),
+        fetchServiceCategories().catch(err => {
+          console.warn('[SERVICE_HOME_CATEGORIES_WARN]', err?.message || err);
+          return [];
+        }),
+        fetchServiceHubs().catch(err => {
+          const message = typeof err?.message === 'string' && err.message.trim()
+            ? err.message.trim()
+            : 'Could not reach service hubs right now.';
+          console.warn('[SERVICE_HOME_HUBS_WARN]', message);
+          setHubsError(message);
+          return [];
+        }),
       ]);
       setVehicles(vList);
       setCategories(cList);
@@ -213,14 +262,7 @@ export function ServiceHomeScreen() {
         }
       }
       if (hList.length > 0) {
-        const normalized = (userCity || '').toLowerCase().trim();
-        const cityMatch = hList.find(h => {
-          const hCity = h.city.toLowerCase().trim();
-          return hCity === normalized ||
-            ((normalized.includes('bengaluru') || normalized.includes('bangalore')) &&
-             (hCity.includes('bengaluru') || hCity.includes('bangalore')));
-        });
-        setSelectedHub(cityMatch || hList[0] || null);
+        setSelectedHub(pickPreferredHub(hList));
       }
 
       // Default date to tomorrow
@@ -232,11 +274,17 @@ export function ServiceHomeScreen() {
     } finally {
       setLoading(false);
     }
-  }, [preselectedVehicleId]);
+  }, [preselectedVehicleId, pickPreferredHub]);
 
   useEffect(() => {
     if (authState === 'signed-in') void loadData();
   }, [loadData, authState]);
+
+  useEffect(() => {
+    if (authState === 'signed-in' && step === 4 && hubs.length === 0 && !loadingHubs) {
+      void refreshHubs();
+    }
+  }, [authState, step, hubs.length, loadingHubs, refreshHubs]);
 
   // Load template when category is selected
   const handleSelectCategory = async (cat: ServiceIssueCategory) => {
@@ -935,15 +983,54 @@ export function ServiceHomeScreen() {
 
       {/* Hub Selector */}
       <View style={[styles.addressBox, { backgroundColor: c.surface, borderColor: c.border }]}>
-        <Text style={[styles.addressBoxTitle, { color: c.text }]}>Service Hub Location</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+          <Text style={[styles.addressBoxTitle, { color: c.text, marginBottom: 0 }]}>Service Hub Location</Text>
+          <TouchableOpacity
+            onPress={() => void refreshHubs()}
+            disabled={loadingHubs}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh service hubs"
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 8 }}
+          >
+            <RefreshCw size={13} color={c.accent} />
+            <Text style={{ fontSize: 12, fontWeight: '700', color: c.accent }}>
+              {loadingHubs ? 'Refreshing…' : 'Refresh'}
+            </Text>
+          </TouchableOpacity>
+        </View>
         <Text style={{ color: c.textMuted, fontSize: 12, marginBottom: space.sm }}>
-          Available service centers in {userCity}:
+          {cityHubMatch.matchedCity ? `Available service centers in ${userCity}:` : 'Available V MOTIV service centers:'}
         </Text>
-        {cityHubs.length === 0 ? (
-          <View style={{ paddingVertical: 14, alignItems: 'center' }}>
+        {loadingHubs && cityHubs.length === 0 ? (
+          <View style={{ paddingVertical: 18, alignItems: 'center', gap: 8 }}>
+            <ActivityIndicator size="small" color={c.accent} />
+            <Text style={{ color: c.textMuted, fontSize: 13 }}>Loading available service hubs...</Text>
+          </View>
+        ) : hubsError && cityHubs.length === 0 ? (
+          <View style={{ paddingVertical: 14, alignItems: 'center', gap: 10 }}>
+            <Text style={{ color: c.textMuted, fontSize: 13, textAlign: 'center' }}>
+              Could not load service hubs ({hubsError}). Please try again.
+            </Text>
+            <TouchableOpacity
+              onPress={() => void refreshHubs()}
+              style={[styles.smallActionBtn, { backgroundColor: c.accent }]}
+            >
+              <RefreshCw size={14} color="#061A38" />
+              <Text style={styles.smallActionBtnText}>Retry Loading Hubs</Text>
+            </TouchableOpacity>
+          </View>
+        ) : cityHubs.length === 0 ? (
+          <View style={{ paddingVertical: 14, alignItems: 'center', gap: 10 }}>
             <Text style={{ color: c.textMuted, fontSize: 13, textAlign: 'center' }}>
               No Admin-configured service hubs available right now. Please check back soon.
             </Text>
+            <TouchableOpacity
+              onPress={() => void refreshHubs()}
+              style={[styles.smallActionBtn, { backgroundColor: c.accent }]}
+            >
+              <RefreshCw size={14} color="#061A38" />
+              <Text style={styles.smallActionBtnText}>Refresh Hubs</Text>
+            </TouchableOpacity>
           </View>
         ) : cityHubs.map((h: ServiceHub, hIdx) => {
           const isSelected = selectedHub?.id === h.id;

@@ -86,3 +86,51 @@ describe('service walk-in booking', () => {
     await expect(store.createWalkInServiceJob('emp-1', { ...base, fulfillmentType: 'PICKUP_AND_RETURN' })).rejects.toMatchObject({ status: 400, code: 'PICKUP_ADDRESS_REQUIRED' });
   });
 });
+
+describe('admin branch to service hub sync', () => {
+  it('syncs active Admin branches missing a ServiceHub row when listing service hubs', async () => {
+    const syncedHub = {
+      id: 'hub-blr-main',
+      branchId: 'branch-blr-main',
+      code: 'BLR-MAIN',
+      name: 'V MOTIV Bengaluru Hub',
+      city: 'Bengaluru',
+      address: 'Sulibele Road, Bengaluru',
+      latitude: null,
+      longitude: null,
+      operatingHours: '08:00 - 19:00 Mon-Sat',
+      phone: null,
+      capacityPerSlot: 4,
+      pickupRadiusKm: 25,
+      pickupFeePaise: 49900n,
+      diagnosticFeePaise: 79900n,
+    };
+    let upserted: Any = null;
+    const db: Any = {
+      branch: {
+        findMany: async () => [{
+          id: 'branch-blr-main',
+          code: 'BLR-MAIN',
+          name: 'V MOTIV Bengaluru Hub',
+          city: 'Bengaluru',
+          address: 'Sulibele Road, Bengaluru',
+          active: true,
+          supportsService: true,
+          supportsRentals: true,
+          serviceHub: null,
+        }],
+      },
+      serviceHub: {
+        upsert: async (args: Any) => { upserted = args; return syncedHub; },
+        findMany: async () => (upserted ? [syncedHub] : []),
+      },
+    };
+    const store = new PrismaServiceStore(db as PrismaClient) as Any;
+    store.ensureSeedData = async () => undefined;
+
+    const hubs = await store.listHubs();
+    expect(upserted?.where).toEqual({ code: 'BLR-MAIN' });
+    expect(hubs).toHaveLength(1);
+    expect(hubs[0]).toMatchObject({ code: 'BLR-MAIN', name: 'V MOTIV Bengaluru Hub', city: 'Bengaluru' });
+  });
+});

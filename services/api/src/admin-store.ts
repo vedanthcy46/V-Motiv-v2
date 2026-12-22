@@ -369,7 +369,9 @@ export class PrismaAdminStore implements AdminStore {
           supportsService: branch.supportsService,
           supportsRentals: branch.supportsRentals,
         },
-      }).catch(() => undefined);
+      }).catch((err: unknown) => {
+        console.warn('[ADMIN_CREATE_BRANCH_HUB_SYNC_WARN]', branch.code, err instanceof Error ? err.message : err);
+      });
       await tx.auditEvent.create({ data: { actorId: actor.userId, action: 'BRANCH_CREATED', entityType: 'Branch', entityId: branch.id, details: { code: branch.code, city: branch.city, supportsService, supportsRentals } } });
       return branch;
     });
@@ -517,7 +519,9 @@ export class PrismaAdminStore implements AdminStore {
           supportsService: updated.supportsService,
           supportsRentals: updated.supportsRentals,
         },
-      }).catch(() => undefined);
+      }).catch((err: unknown) => {
+        console.warn('[ADMIN_UPDATE_BRANCH_HUB_SYNC_WARN]', updated.code, err instanceof Error ? err.message : err);
+      });
       await tx.auditEvent.create({ data: { actorId: actor.userId, action: 'BRANCH_UPDATED', entityType: 'Branch', entityId: id, details: input } });
       return updated;
     });
