@@ -55,7 +55,7 @@ function ParticleGraphic({
     return (
       <Image
         source={{ uri: customAssetUrl }}
-        style={{ width: 26, height: 26, borderRadius: 6 }}
+        style={{ width: 30, height: 30 }}
         resizeMode="contain"
         onError={onAssetError}
       />
@@ -187,19 +187,26 @@ export function FestivalAnimations({
     return () => sub.remove();
   }, []);
 
-  const shouldRun = enabled && appActive && reducedMotion === false && effects.length > 0;
+  const effectiveEffects = useMemo<FestivalAnimationEffect[]>(() => {
+    if (customAssetUrl && !assetBroken && !effects.includes('CUSTOM_ASSET')) {
+      return [...effects, 'CUSTOM_ASSET'];
+    }
+    return effects;
+  }, [effects, customAssetUrl, assetBroken]);
+
+  const shouldRun = enabled && appActive && reducedMotion === false && effectiveEffects.length > 0;
   const count = particleCountForDensity(density);
   const baseDuration = durationForSpeed(speed);
 
   const particles = useMemo(() => {
     return Array.from({ length: count }, (_, idx) => {
-      const effect = effects[idx % effects.length]!;
+      const effect = effectiveEffects[idx % effectiveEffects.length]!;
       const xFrac = ((idx * 37 + 11) % 88 + 6) / 100;
       const delay = (idx * 550) % Math.max(1800, baseDuration);
       const duration = baseDuration + (idx % 3) * 900;
       return { id: idx, effect, x: width * xFrac, delay, duration };
     });
-  }, [count, effects, width, baseDuration]);
+  }, [count, effectiveEffects, width, baseDuration]);
 
   if (!shouldRun) return null;
 

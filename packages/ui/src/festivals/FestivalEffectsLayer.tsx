@@ -228,10 +228,14 @@ export function FestivalEffectsLayer({
 
   const particleCount = density === 'HIGH' ? 14 : density === 'MEDIUM' ? 9 : 5;
   const baseSeconds = speed === 'LIVELY' ? 4.8 : speed === 'NORMAL' ? 7.2 : 10.5;
-  const nonLightEffects = useMemo(() => {
-    const filtered = effects.filter((e) => e !== 'LIGHTS');
-    return filtered.length > 0 ? filtered : effects;
-  }, [effects]);
+  const nonLightEffects = useMemo<FestivalAnimationEffect[]>(() => {
+    const base = effects.filter((e) => e !== 'LIGHTS');
+    const resolved = base.length > 0 ? base : effects;
+    if (customAssetUrl && !resolved.includes('CUSTOM_ASSET')) {
+      return [...resolved, 'CUSTOM_ASSET'];
+    }
+    return resolved;
+  }, [effects, customAssetUrl]);
 
   const particles = useMemo(() => {
     if (!enabled || nonLightEffects.length === 0) return [];

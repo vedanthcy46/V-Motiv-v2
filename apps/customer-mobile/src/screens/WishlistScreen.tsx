@@ -15,6 +15,7 @@ import { BrandHeader, EmptyState, Loading, PrimaryButton, Screen, useCommonStyle
 import { BrandLogo } from '../components/BrandLogo';
 import { VehicleCard } from '../components/VehicleCard';
 import { confirmAction } from '../components/ConfirmModal';
+import { FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 import { customer } from '../services/customer';
 import type { RootStack, Tabs } from '../navigation/types';
 import type { SavedSearch, VehicleSummary } from '../types';
@@ -102,6 +103,7 @@ export function WishlistScreen({ navigation }: { navigation: Nav }) {
           <BrandHeader eyebrow="SAVED GARAGE" />
         </View>
       </View>
+      <FestivalHeaderDecoration />
 
       <View style={styles.header}>
         <Text style={[common.heading, { color: c.textPrimary }]}>Your Saved Vehicles</Text>

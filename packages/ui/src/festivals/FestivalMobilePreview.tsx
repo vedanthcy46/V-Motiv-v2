@@ -145,11 +145,11 @@ export function FestivalMobilePreview({
               }}
             />
           )}
-          {showDecorations && theme.backgroundStyle.mode === 'ARTWORK_OVERLAY' && bgAsset && (
+          {showDecorations && theme.backgroundStyle.mode !== 'NONE' && bgAsset && (
             <img
               src={bgAsset}
               alt=""
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-15"
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
             />
           )}
 

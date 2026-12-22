@@ -270,7 +270,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const fp = isDark ? festivalPalettes.darkColors : festivalPalettes.lightColors;
     return {
       ...base,
+      background: fp.backgroundTint || base.background,
       brandAccent: fp.accent || base.brandAccent,
+      buttonPrimary: fp.accent || base.buttonPrimary,
       border: fp.cardBorder || base.border,
       navBar: fp.headerBg || base.navBar,
       tabBar: fp.navBg || base.tabBar,
@@ -278,6 +280,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       tabBarInactive: fp.navInactive || base.tabBarInactive,
       tabBarBorder: fp.cardBorder || base.tabBarBorder,
       selectedBorder: fp.cardAccent || base.selectedBorder,
+      badgeBackground: fp.secondary ? `${fp.secondary}18` : base.badgeBackground,
+      badgeText: fp.cardAccent || fp.secondary || base.badgeText,
     };
   }, [isDark, festivalPalettes]);
 

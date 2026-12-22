@@ -43,6 +43,7 @@ import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { customer } from '../services/customer';
 import { SandboxPaymentBanner } from '../components/SandboxPaymentBanner';
 import { CarBrandLogo } from '../components/CarBrandLogo';
+import { FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 import {
   cancelServiceRequest,
   fetchCustomerServiceRequest,
@@ -308,6 +309,7 @@ export function ServiceRequestDetailsScreen() {
           </Text>
         </View>
       </View>
+      <FestivalHeaderDecoration />
 
       <KeyboardScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: safeBottom(insets.bottom, space.md) + space.xl }]}

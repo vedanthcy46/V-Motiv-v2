@@ -52,12 +52,18 @@ export function FestivalGreetingModal({
     >
       <View style={[styles.container, { backgroundColor: palette.primary || '#061A38' }]}>
         {greetingArtwork && !artworkBroken ? (
-          <Image
-            source={{ uri: greetingArtwork }}
-            style={[StyleSheet.absoluteFill, { opacity: 0.28 }]}
-            resizeMode="cover"
-            onError={() => setArtworkBroken(true)}
-          />
+          <>
+            <Image
+              source={{ uri: greetingArtwork }}
+              style={[StyleSheet.absoluteFill, { opacity: 0.65 }]}
+              resizeMode="cover"
+              onError={() => setArtworkBroken(true)}
+            />
+            <View
+              pointerEvents="none"
+              style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(6, 26, 56, 0.42)' }]}
+            />
+          </>
         ) : null}
 
         {g.showAnimation && campaign.theme.animations.enabled ? (

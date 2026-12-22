@@ -25,17 +25,56 @@ export function FestivalHeaderDecoration() {
           <View style={[styles.tricolourSeg, { backgroundColor: '#138808' }]} />
         </View>
       ) : variant !== 'STANDARD' ? (
-        <View style={[styles.accentBar, { backgroundColor: palette.accent }]} />
+        <View style={styles.ribbonBar}>
+          <View style={[styles.ribbonSeg, { backgroundColor: palette.secondary || palette.accent }]} />
+          <View style={[styles.ribbonSeg, { backgroundColor: palette.accent }]} />
+        </View>
       ) : null}
 
       {badgeText ? (
-        <View style={[styles.badgeRow, { backgroundColor: palette.secondary + '20', borderColor: palette.accent + '66' }]}>
-          <Sparkles size={11} color={palette.accent} />
-          <Text numberOfLines={1} style={[styles.badgeText, { color: palette.accent }]}>
+        <View
+          style={[
+            styles.badgeRow,
+            {
+              backgroundColor: (palette.secondary || palette.accent) + '22',
+              borderColor: (palette.cardAccent || palette.accent) + '77',
+            },
+          ]}
+        >
+          <Sparkles size={11} color={palette.cardAccent || palette.accent} />
+          <Text numberOfLines={1} style={[styles.badgeText, { color: palette.cardAccent || palette.accent }]}>
             {badgeText}
           </Text>
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * Small festive corner pill shown inside cards when cardDecoration is enabled.
+ */
+export function FestivalCornerBadge() {
+  const { campaign, screenRule, palette } = useFestival();
+  if (!campaign || !screenRule.showDecorations || !palette) return null;
+  if (campaign.theme.cardDecoration.style !== 'CORNER_BADGE') return null;
+  const label = campaign.theme.cardDecoration.cornerBadgeText || campaign.name;
+  if (!label) return null;
+
+  return (
+    <View
+      style={[
+        styles.cornerBadge,
+        {
+          backgroundColor: (palette.secondary || palette.accent) + '20',
+          borderColor: (palette.cardAccent || palette.accent) + '66',
+        },
+      ]}
+    >
+      <Sparkles size={10} color={palette.cardAccent || palette.accent} />
+      <Text numberOfLines={1} style={[styles.cornerBadgeText, { color: palette.cardAccent || palette.accent }]}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -56,7 +95,10 @@ export function FestivalBannerCard({
 
   if (!campaign || !screenRule.showBanner || !palette) return null;
 
-  const bannerAsset = campaign.assets.find((a) => a.kind === 'BANNER')?.url ?? null;
+  const bannerAsset =
+    campaign.assets.find((a) => a.kind === 'BANNER')?.url ??
+    campaign.assets.find((a) => a.kind === 'GREETING_ARTWORK')?.url ??
+    null;
   const title = screenRule.bannerTitle || campaign.theme.banner.title || campaign.theme.greeting.headline || campaign.name;
   const subtitle = screenRule.bannerSubtitle || campaign.theme.banner.subtitle || campaign.theme.greeting.message;
   const ctaLabel = campaign.theme.banner.ctaLabel;
@@ -90,12 +132,18 @@ export function FestivalBannerCard({
       ]}
     >
       {bannerAsset && !imgFailed ? (
-        <Image
-          source={{ uri: bannerAsset }}
-          style={[StyleSheet.absoluteFill, { opacity: 0.34 }]}
-          resizeMode="cover"
-          onError={() => setImgFailed(true)}
-        />
+        <>
+          <Image
+            source={{ uri: bannerAsset }}
+            style={[StyleSheet.absoluteFill, { opacity: 0.78 }]}
+            resizeMode="cover"
+            onError={() => setImgFailed(true)}
+          />
+          <View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(6, 26, 56, 0.56)' }]}
+          />
+        </>
       ) : null}
 
       <View style={styles.bannerBody}>
@@ -157,10 +205,27 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 3,
   },
-  accentBar: {
-    height: 2,
+  ribbonBar: {
+    flexDirection: 'row',
+    height: 3,
     width: '100%',
-    opacity: 0.85,
+  },
+  ribbonSeg: {
+    flex: 1,
+    height: 3,
+  },
+  cornerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  cornerBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
   },
   badgeRow: {
     flexDirection: 'row',

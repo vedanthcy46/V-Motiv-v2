@@ -68,7 +68,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useHomeContent } from '../hooks/useHomeContent';
 import { useRatingPrompt } from '../hooks/useRatingPrompt';
 import { useAppTheme } from '../theme';
-import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
+import { FestivalBannerCard, FestivalCornerBadge, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 import { useFestival } from '../components/festival/FestivalProvider';
 import { useTabScreenBottomPadding } from '../layout/safe-layout';
 import { formatPrice } from '../format';
@@ -283,6 +283,9 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
 
   const bannerPlacement = campaign?.theme.banner.placement ?? 'TOP';
   const festiveHeaderAccent = Boolean(campaign && screenRule.showDecorations && palette);
+  const topBarBg = festiveHeaderAccent && palette ? (palette.headerBg || palette.navBg) : c.surface;
+  const topBarInk = festiveHeaderAccent && palette ? (palette.headerText || '#FFFFFF') : (isDark ? '#FFFFFF' : c.textPrimary);
+  const topBarLogoDark = festiveHeaderAccent ? topBarInk.toUpperCase() === '#FFFFFF' : isDark;
 
   const greeting = profile?.displayName
     ? `Hi, ${profile.displayName.split(' ')[0]}`
@@ -304,7 +307,7 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
           style={[
             styles.topBar,
             {
-              backgroundColor: festiveHeaderAccent && palette ? palette.navBg : c.surface,
+              backgroundColor: topBarBg,
               borderColor: festiveHeaderAccent && palette ? (palette.cardBorder || c.border) : c.border,
             },
           ]}
@@ -316,9 +319,9 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
               onPress={openSidebar}
               style={({ pressed }) => [styles.menuBtn, pressed && { opacity: 0.6 }]}
             >
-              <Menu size={22} color={isDark ? '#F7B503' : c.textPrimary} />
+              <Menu size={22} color={festiveHeaderAccent && palette ? palette.accent : (isDark ? '#F7B503' : c.textPrimary)} />
             </Pressable>
-            <BrandLogo size={28} bodyColor={isDark ? '#FFFFFF' : c.brandNavy} />
+            <BrandLogo size={28} bodyColor={topBarLogoDark ? '#FFFFFF' : c.brandNavy} />
           </View>
           <Pressable
             accessibilityRole="button"
@@ -326,7 +329,7 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
             onPress={() => (state === 'signed-in' ? setNotificationsOpen(true) : navigation.navigate('Account'))}
             style={({ pressed }) => [styles.bellBtn, pressed && { opacity: 0.6 }]}
           >
-            <Bell size={22} color={isDark ? '#FFFFFF' : c.textPrimary} />
+            <Bell size={22} color={topBarInk} />
             {unread > 0 && (
               <View style={[styles.badge, { backgroundColor: c.brandAccent }]}>
                 <Text style={[styles.badgeText, { color: c.brandNavy }]}>{unread > 9 ? '9+' : unread}</Text>
@@ -403,13 +406,16 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
                 PRIMARY SERVICE · HUB &amp; DOORSTEP
               </Text>
             </View>
-            <View
-              style={[
-                styles.heroIconWrap,
-                { backgroundColor: isDark ? 'rgba(247, 181, 3, 0.14)' : '#FFF5D6' },
-              ]}
-            >
-              <Wrench size={20} color={isDark ? c.brandAccent : c.brandNavy} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <FestivalCornerBadge />
+              <View
+                style={[
+                  styles.heroIconWrap,
+                  { backgroundColor: isDark ? 'rgba(247, 181, 3, 0.14)' : '#FFF5D6' },
+                ]}
+              >
+                <Wrench size={20} color={isDark ? c.brandAccent : c.brandNavy} />
+              </View>
             </View>
           </View>
 

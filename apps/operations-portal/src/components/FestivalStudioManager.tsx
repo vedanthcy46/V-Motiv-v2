@@ -299,7 +299,34 @@ export function FestivalStudioManager({ user }: { user: User }) {
         height: uploaded.height,
       });
       setAssets((prev) => [...prev, asset]);
-      toast.success('Festival artwork uploaded');
+      setTheme((prev) => {
+        if (!prev) return prev;
+        if (kind === 'BACKGROUND_ARTWORK') {
+          return {
+            ...prev,
+            backgroundStyle: {
+              ...prev.backgroundStyle,
+              mode: 'ARTWORK_OVERLAY',
+              tintOpacity: Math.max(0.14, prev.backgroundStyle.tintOpacity || 0.14),
+            },
+          };
+        }
+        if (kind === 'DECORATIVE_ICON' && !prev.animations.effects.includes('CUSTOM_ASSET')) {
+          const nextEffects = prev.animations.effects.length >= 4
+            ? [...prev.animations.effects.slice(0, 3), 'CUSTOM_ASSET' as FestivalAnimationEffect]
+            : [...prev.animations.effects, 'CUSTOM_ASSET' as FestivalAnimationEffect];
+          return {
+            ...prev,
+            animations: {
+              ...prev.animations,
+              enabled: true,
+              effects: nextEffects,
+            },
+          };
+        }
+        return prev;
+      });
+      toast.success('Festival artwork uploaded (click Save Draft to persist theme choices)');
     } catch (err) {
       toast.error('Upload failed', { description: describeApiError(err) });
     } finally {
@@ -699,6 +726,11 @@ export function FestivalStudioManager({ user }: { user: User }) {
                       <div key={ak.key} className="rounded-xl border border-base-300 p-3">
                         <p className="text-xs font-bold">{ak.label}</p>
                         <p className="text-[11px] text-base-content/65">{ak.hint}</p>
+                        {ak.key === 'GREETING_ARTWORK' && theme.greeting.mode !== 'FULL_SCREEN' ? (
+                          <p className="mt-0.5 text-[11px] text-warning">
+                            Note: Greeting Mode is currently "{theme.greeting.mode}". Switch to Full-Screen Greeting in Greeting &amp; Banners to show the full-screen popup on app open.
+                          </p>
+                        ) : null}
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp"

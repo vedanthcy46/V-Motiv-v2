@@ -37,6 +37,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { AppIntroScreen } from '../components/AppIntroScreen';
 import { confirmAction } from '../components/ConfirmModal';
 import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
+import { useFestival } from '../components/festival/FestivalProvider';
 import { fetchPublicYouTubeConfig, openOfficialYouTubeChannel, readCachedYouTubeConfig, DEFAULT_FALLBACK_YOUTUBE_CONFIG } from '../services/youtube-api';
 import { canShowProfileYouTube, type PublicYouTubeConfig } from '../services/youtube-state';
 import { canRateApp, openRatePage, shareApp } from '../services/app-feedback';
@@ -58,6 +59,8 @@ import { useTabScreenBottomPadding } from '../layout/safe-layout';
 
 export function AccountScreen() {
   const tabBottomPadding = useTabScreenBottomPadding();
+  const { campaign, palette, screenRule } = useFestival();
+  const festiveHeader = Boolean(campaign && screenRule.showDecorations && palette);
   const tabBarScroll = useTabBarScroll(); // hides the bottom tab bar while scrolling down, shows it on the way up
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
@@ -217,8 +220,21 @@ export function AccountScreen() {
   if (state !== 'signed-in') {
     return (
       <View style={[styles.container, { backgroundColor: c.background }]}>
-        <View style={[styles.topBar, { paddingTop: insets.top + space.sm, backgroundColor: c.surface, borderBottomColor: c.border }]}>
-          <BrandLogo variant="horizontal" size={26} bodyColor={isDark ? '#FFFFFF' : c.brandNavy} />
+        <View
+          style={[
+            styles.topBar,
+            {
+              paddingTop: insets.top + space.sm,
+              backgroundColor: festiveHeader && palette ? (palette.headerBg || c.surface) : c.surface,
+              borderBottomColor: festiveHeader && palette ? (palette.cardBorder || c.border) : c.border,
+            },
+          ]}
+        >
+          <BrandLogo
+            variant="horizontal"
+            size={26}
+            bodyColor={festiveHeader && palette ? (palette.headerText || '#FFFFFF') : (isDark ? '#FFFFFF' : c.brandNavy)}
+          />
           <View style={styles.verifiedAccountBadge}>
             <User size={12} color={c.brandAccent} />
             <Text style={[styles.verifiedAccountText, { color: c.brandAccent }]}>SIGN IN</Text>
@@ -280,8 +296,21 @@ export function AccountScreen() {
   return (
     <View style={[styles.container, { backgroundColor: c.background }]}>
       {/* Top Header */}
-      <View style={[styles.topBar, { paddingTop: insets.top + space.sm, backgroundColor: c.surface, borderBottomColor: c.border }]}>
-        <BrandLogo variant="horizontal" size={26} bodyColor={isDark ? '#FFFFFF' : c.brandNavy} />
+      <View
+        style={[
+          styles.topBar,
+          {
+            paddingTop: insets.top + space.sm,
+            backgroundColor: festiveHeader && palette ? (palette.headerBg || c.surface) : c.surface,
+            borderBottomColor: festiveHeader && palette ? (palette.cardBorder || c.border) : c.border,
+          },
+        ]}
+      >
+        <BrandLogo
+          variant="horizontal"
+          size={26}
+          bodyColor={festiveHeader && palette ? (palette.headerText || '#FFFFFF') : (isDark ? '#FFFFFF' : c.brandNavy)}
+        />
         <View style={styles.verifiedAccountBadge}>
           <CheckCircle2 size={12} color={c.brandAccent} />
           <Text style={[styles.verifiedAccountText, { color: c.brandAccent }]}>VERIFIED ACCOUNT</Text>

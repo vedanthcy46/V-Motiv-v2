@@ -32,6 +32,7 @@ import {
 } from '../services/rental-api';
 import { CarBrandLogo } from '../components/CarBrandLogo';
 import { safeBottom } from '../layout/safe-layout';
+import { FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 
 type Props = NativeStackScreenProps<RootStack, 'RentalSearchResults'>;
 
@@ -114,6 +115,7 @@ export function RentalSearchResultsScreen({ route, navigation }: Props) {
             </Text>
           </View>
         </View>
+        <FestivalHeaderDecoration />
 
         {/* Filter Chips */}
         <View style={styles.filtersScroll}>

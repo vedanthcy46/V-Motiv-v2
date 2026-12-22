@@ -270,23 +270,30 @@ export function FestivalProvider({
         {/* App-wide non-interactive festive background artwork + lightweight particles */}
         {!suppressOverlays && campaign && palette && screenRule.enabled ? (
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            {screenRule.showDecorations && campaign.theme.backgroundStyle.mode === 'ARTWORK_OVERLAY' && bgAssetUrl && !bgBroken ? (
-              <Image
-                source={{ uri: bgAssetUrl }}
-                style={[StyleSheet.absoluteFill, { opacity: Math.min(0.16, campaign.theme.backgroundStyle.tintOpacity || 0.08) }]}
-                resizeMode="cover"
-                onError={() => setBgBroken(true)}
-              />
-            ) : null}
-            {screenRule.showDecorations && campaign.theme.backgroundStyle.mode === 'SOFT_TINT' ? (
+            {screenRule.showDecorations && campaign.theme.backgroundStyle.mode !== 'NONE' ? (
               <View
                 style={[
                   StyleSheet.absoluteFill,
                   {
                     backgroundColor: palette.backgroundTint,
-                    opacity: Math.min(0.18, campaign.theme.backgroundStyle.tintOpacity || 0.08),
+                    opacity: Math.min(0.22, Math.max(0.08, campaign.theme.backgroundStyle.tintOpacity || 0.1)),
                   },
                 ]}
+              />
+            ) : null}
+            {screenRule.showDecorations && campaign.theme.backgroundStyle.mode !== 'NONE' && bgAssetUrl && !bgBroken ? (
+              <Image
+                source={{ uri: bgAssetUrl }}
+                style={[
+                  StyleSheet.absoluteFill,
+                  {
+                    opacity: isDark
+                      ? Math.min(0.26, Math.max(0.16, campaign.theme.backgroundStyle.tintOpacity || 0.16))
+                      : Math.min(0.14, Math.max(0.09, campaign.theme.backgroundStyle.tintOpacity || 0.1)),
+                  },
+                ]}
+                resizeMode="cover"
+                onError={() => setBgBroken(true)}
               />
             ) : null}
             <FestivalAnimations

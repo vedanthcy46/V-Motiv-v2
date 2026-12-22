@@ -31,6 +31,7 @@ import { safeBottom } from '../layout/safe-layout';
 import { KeyboardAvoider } from '../components/KeyboardAvoider';
 import { KeyboardScrollView } from '../components/KeyboardScrollView';
 import { confirmAction } from '../components/ConfirmModal';
+import { FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
 
 const CATEGORIES = [
   { key: 'BUYING', label: 'Buying Enquiry' },
@@ -145,6 +146,7 @@ export function SupportScreen() {
           </View>
           <View style={{ width: 40 }} />
         </View>
+        <FestivalHeaderDecoration />
 
         {/* Tab Switcher */}
         <View style={styles.tabBar}>
