@@ -232,16 +232,61 @@ function normalizeEmployee(employee: Prisma.EmployeeGetPayload<{ include: typeof
   };
 }
 
+const syncedFestivalSocialClients = new WeakSet<PrismaClient>();
+
+async function ensureFestivalSocialCatalogPermissions(db: PrismaClient): Promise<boolean> {
+  if (syncedFestivalSocialClients.has(db)) return false;
+  syncedFestivalSocialClients.add(db);
+  if (typeof (db as unknown as { $executeRawUnsafe?: unknown }).$executeRawUnsafe !== 'function') {
+    return false;
+  }
+  try {
+    await db.$executeRawUnsafe(`
+      INSERT INTO "Permission" ("id", "key", "description")
+      VALUES
+        (gen_random_uuid(), 'festival.manage', 'Create, configure, preview and submit festival celebration campaigns in the Operations portal.'),
+        (gen_random_uuid(), 'festival.publish', 'Approve, reject, publish, pause, resume, cancel and prioritize festival celebration campaigns in Admin.'),
+        (gen_random_uuid(), 'brand_social.manage', 'Configure official V MOTIV social channels and YouTube onboarding settings in Admin.')
+      ON CONFLICT ("key") DO NOTHING;
+    `);
+    await db.$executeRawUnsafe(`
+      INSERT INTO "RolePermission" ("roleId", "permissionId")
+      SELECT r."id", p."id" FROM "Role" r CROSS JOIN "Permission" p
+      WHERE p."key" = 'festival.manage' AND r."key"::text IN ('SUPER_ADMIN', 'ADMIN', 'OPERATIONS_MANAGER')
+      ON CONFLICT DO NOTHING;
+    `);
+    await db.$executeRawUnsafe(`
+      INSERT INTO "RolePermission" ("roleId", "permissionId")
+      SELECT r."id", p."id" FROM "Role" r CROSS JOIN "Permission" p
+      WHERE p."key" IN ('festival.publish', 'brand_social.manage') AND r."key"::text IN ('SUPER_ADMIN', 'ADMIN')
+      ON CONFLICT DO NOTHING;
+    `);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export class PrismaAdminStore implements AdminStore {
   constructor(private db: PrismaClient) {}
 
   async actor(uid: string) {
-    const employee = await this.db.employee.findFirst({ where: { user: { firebaseUid: uid } }, include: actorInclude });
+    let employee = await this.db.employee.findFirst({ where: { user: { firebaseUid: uid } }, include: actorInclude });
     if (!employee || !employee.active || employee.status !== 'ACTIVE' || employee.user.status !== 'ACTIVE') {
       throw new HttpError(403, 'ADMIN_ACCESS_DENIED');
     }
-    const actor = normalizeEmployee(employee);
+    let actor = normalizeEmployee(employee);
     if (!actor.permissions.includes('admin.portal.access')) throw new HttpError(403, 'ADMIN_ACCESS_DENIED');
+
+    // Backfill newly introduced catalog permissions for existing SUPER_ADMIN/ADMIN rows on upgraded databases.
+    const canSelfHeal =
+      (actor.roles.includes('SUPER_ADMIN') || actor.roles.includes('ADMIN')) &&
+      (!actor.permissions.includes('festival.publish') || !actor.permissions.includes('brand_social.manage'));
+    if (canSelfHeal && (await ensureFestivalSocialCatalogPermissions(this.db))) {
+      employee = await this.db.employee.findFirst({ where: { user: { firebaseUid: uid } }, include: actorInclude });
+      if (employee) actor = normalizeEmployee(employee);
+    }
+
     return actor;
   }
 
