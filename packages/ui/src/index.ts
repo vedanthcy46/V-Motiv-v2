@@ -35,6 +35,7 @@ export { createApiClient, resolveApiBase, ApiError, describeApiError, type ApiCl
 export { MfaChallengeModal } from './auth/MfaChallengeModal';
 export { enhanceLegacyOverlays } from './hooks/legacyOverlays';
 export { FestivalMobilePreview, type FestivalMobilePreviewProps } from './festivals/FestivalMobilePreview';
+export { FestivalEffectsLayer, LottieEffectBadge, FESTIVAL_LOTTIE_ASSETS } from './festivals/FestivalEffectsLayer';
 export {
   FESTIVAL_EFFECT_LABELS,
   FESTIVAL_SCREEN_LABELS,

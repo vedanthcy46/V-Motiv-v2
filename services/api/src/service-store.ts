@@ -556,6 +556,22 @@ export const DEFAULT_SERVICE_CATEGORIES: Array<{
   },
 ];
 
+const STATIC_SEED_HUB_CODES = ['HUB-CHN-01', 'HUB-BLR-01', 'HUB-HYD-01', 'HUB-COI-01'];
+
+function adminManagedHubFilter(): Prisma.ServiceHubWhereInput {
+  return {
+    isActive: true,
+    branchId: { not: null },
+    branch: { is: { active: true } },
+    NOT: {
+      AND: [
+        { code: { in: STATIC_SEED_HUB_CODES } },
+        { branch: { is: { code: { notIn: STATIC_SEED_HUB_CODES } } } },
+      ],
+    },
+  };
+}
+
 export const DEFAULT_SERVICE_HUBS = [
   {
     code: 'HUB-CHN-01',
@@ -752,12 +768,30 @@ export class PrismaServiceStore {
 
     this.seedPromise = (async () => {
       try {
-        const [templateCount, hubCount] = await Promise.all([
-          this.db.serviceIssueTemplate.count({ where: { isActive: true } }),
-          this.db.serviceHub.count({ where: { isActive: true } }),
-        ]);
+        const readCounts = () => this.db.serviceIssueTemplate.count({ where: { isActive: true } });
+        const templateCount = await readCounts().catch(async (err: any) => {
+          if (err?.code === 'P1001' || err?.code === 'P1002' || err?.code === 'P1017') {
+            await new Promise((resolve) => setTimeout(resolve, 1_500));
+            return readCounts();
+          }
+          throw err;
+        });
 
-        if (templateCount >= DEFAULT_SERVICE_CATEGORIES.length && hubCount >= DEFAULT_SERVICE_HUBS.length) {
+        // Deactivate any legacy hardcoded seed hubs that do not correspond to an active Admin branch.
+        await this.db.serviceHub.updateMany({
+          where: {
+            code: { in: STATIC_SEED_HUB_CODES },
+            isActive: true,
+            OR: [
+              { branchId: null },
+              { branch: { is: { active: false } } },
+              { branch: { is: { code: { notIn: STATIC_SEED_HUB_CODES } } } },
+            ],
+          },
+          data: { isActive: false },
+        }).catch(() => {});
+
+        if (templateCount >= DEFAULT_SERVICE_CATEGORIES.length) {
           this.isSeeded = true;
           return;
         }
@@ -783,51 +817,6 @@ export class PrismaServiceStore {
                 packagePricePaise: cat.packagePricePaise ?? null,
                 packageFeatures: cat.packageFeatures ? JSON.stringify(cat.packageFeatures) : Prisma.JsonNull,
                 questionsJson: JSON.stringify(cat.questions),
-                isActive: true,
-              },
-            });
-          } catch (err: any) {
-            if (err?.code !== 'P2002') throw err;
-          }
-        }
-
-        // 2. Seed Hubs
-        for (const hub of DEFAULT_SERVICE_HUBS) {
-          try {
-            const existingBranch = await this.db.branch.findFirst({
-              where: { city: { equals: hub.city, mode: 'insensitive' } },
-            });
-            await this.db.serviceHub.upsert({
-              where: { code: hub.code },
-              update: {
-                name: hub.name,
-                city: hub.city,
-                address: hub.address,
-                latitude: hub.latitude,
-                longitude: hub.longitude,
-                operatingHours: hub.operatingHours,
-                phone: hub.phone,
-                capacityPerSlot: hub.capacityPerSlot,
-                pickupRadiusKm: hub.pickupRadiusKm,
-                pickupFeePaise: hub.pickupFeePaise,
-                diagnosticFeePaise: hub.diagnosticFeePaise,
-                branchId: existingBranch?.id ?? null,
-                isActive: true,
-              },
-              create: {
-                code: hub.code,
-                name: hub.name,
-                city: hub.city,
-                address: hub.address,
-                latitude: hub.latitude,
-                longitude: hub.longitude,
-                operatingHours: hub.operatingHours,
-                phone: hub.phone,
-                capacityPerSlot: hub.capacityPerSlot,
-                pickupRadiusKm: hub.pickupRadiusKm,
-                pickupFeePaise: hub.pickupFeePaise,
-                diagnosticFeePaise: hub.diagnosticFeePaise,
-                branchId: existingBranch?.id ?? null,
                 isActive: true,
               },
             });
@@ -1149,63 +1138,26 @@ export class PrismaServiceStore {
     }> = [];
 
     if (isPackage) {
-      if (policy.allowZeroAdvance) {
-        options.push({
-          id: 'ZERO_UPFRONT',
-          planId: 'ZERO_UPFRONT',
-          title: 'Pay After Service / At Workshop',
-          description: 'Zero upfront cost. Inspect work first and pay total package charges upon vehicle delivery.',
-          payNowPaise: '0',
-          balancePaise: packagePricePaise.toString(),
-          isRecommended: false,
-        });
-      }
-
-      if (policy.allowPartialAdvance) {
-        const advancePaise = (packagePricePaise * BigInt(policy.defaultPartialAdvancePercent)) / 100n;
-        const remainingPaise = packagePricePaise - advancePaise;
-        options.push({
-          id: 'ADVANCE_25',
-          planId: 'ADVANCE_25',
-          title: `${policy.defaultPartialAdvancePercent}% Priority Advance`,
-          description: `Pay ₹${(Number(advancePaise) / 100).toLocaleString('en-IN')} now to lock in genuine OEM parts and technician bay. Balance due at pickup.`,
-          badge: 'POPULAR',
-          payNowPaise: advancePaise.toString(),
-          balancePaise: remainingPaise.toString(),
-          isRecommended: true,
-        });
-      }
-
       options.push({
-        id: 'FULL_100',
-        planId: 'FULL_100',
-        title: 'Pay 100% In Full',
-        description: `Pay total package charges of ₹${(Number(packagePricePaise) / 100).toLocaleString('en-IN')} now for express vehicle release without cashier delay.`,
-        badge: 'EXPRESS PICKUP',
-        payNowPaise: packagePricePaise.toString(),
-        balancePaise: '0',
-        isRecommended: false,
+        id: 'ZERO_UPFRONT',
+        planId: 'ZERO_UPFRONT',
+        title: 'Pay After Service Completion',
+        description: `Zero upfront payment. Inspect work and pay ₹${(Number(packagePricePaise) / 100).toLocaleString('en-IN')} via Payment Gateway or at workshop once service completes.`,
+        badge: 'RECOMMENDED',
+        payNowPaise: '0',
+        balancePaise: packagePricePaise.toString(),
+        isRecommended: true,
       });
     } else {
       options.push({
         id: 'ZERO_UPFRONT',
         planId: 'ZERO_UPFRONT',
-        title: 'Free Diagnostic Booking',
-        description: 'Zero upfront charges. Our master technician will diagnose vehicle symptoms and provide an itemized estimate.',
+        title: 'Pay After Service Completion',
+        description: 'Zero upfront charges. Our master technician will diagnose your vehicle, share an estimate, and you pay in full after completion.',
         badge: 'RECOMMENDED',
         payNowPaise: '0',
         balancePaise: '0',
         isRecommended: true,
-      });
-
-      options.push({
-        id: 'DIAGNOSTIC_FEE',
-        planId: 'DIAGNOSTIC_FEE',
-        title: `Diagnostic Fee Advance (₹${(Number(diagnosticFeePaise) / 100).toLocaleString('en-IN')})`,
-        description: `Pay diagnostic fee now. 100% credited against your final service invoice when repair work is approved.`,
-        payNowPaise: diagnosticFeePaise.toString(),
-        balancePaise: '0',
-        isRecommended: false,
       });
     }
 
@@ -1220,8 +1172,8 @@ export class PrismaServiceStore {
       hubPricing: resolved.hubPricing,
       policy: {
         version: policy.version,
-        allowZeroAdvance: policy.allowZeroAdvance,
-        allowPartialAdvance: policy.allowPartialAdvance,
+        allowZeroAdvance: true,
+        allowPartialAdvance: false,
         defaultPartialAdvancePercent: policy.defaultPartialAdvancePercent,
         diagnosticFeeCreditedToInvoice: policy.diagnosticFeeCreditedToInvoice,
       },
@@ -1231,7 +1183,10 @@ export class PrismaServiceStore {
 
   async listHubs(city?: string) {
     await this.ensureSeedData();
-    const where: Prisma.ServiceHubWhereInput = { isActive: true, supportsService: true };
+    const where: Prisma.ServiceHubWhereInput = {
+      ...adminManagedHubFilter(),
+      supportsService: true,
+    };
     if (city) {
       const c = city.trim().toLowerCase();
       if (c === 'bengaluru' || c === 'bangalore') {
@@ -1557,7 +1512,7 @@ export class PrismaServiceStore {
       }
     }
     if (!hub || !hub.isActive) {
-      hub = await this.db.serviceHub.findFirst({ where: { isActive: true } });
+      hub = await this.db.serviceHub.findFirst({ where: { ...adminManagedHubFilter(), supportsService: true } });
     }
     if (!hub) throw new HttpError(404, 'HUB_NOT_FOUND');
     input.hubId = hub.id;
@@ -1623,54 +1578,40 @@ export class PrismaServiceStore {
         },
       });
 
-      // Calculate payment plan and snapshot
-      const planId = input.paymentPlanId || 'ZERO_UPFRONT';
-      let payNowPaise = 0n;
-      let balancePaise = 0n;
+      // Calculate payment plan and snapshot — partial gateway payments and upfront pre-completion payments are blocked.
+      const requestedPlanId = String(input.paymentPlanId || 'ZERO_UPFRONT');
+      if (['ADVANCE_25', 'PARTIAL_ADVANCE_25', 'ADVANCE_50', 'DIAGNOSTIC_FEE'].includes(requestedPlanId)) {
+        throw new HttpError(
+          400,
+          'PARTIAL_PAYMENT_NOT_ALLOWED',
+          'Partial advance payment via payment gateway is blocked. Book with Pay After Completion and settle in full once service completes.',
+        );
+      }
+      if (input.gatewayPaymentId || input.gatewayOrderId) {
+        throw new HttpError(
+          409,
+          'SERVICE_PAYMENT_AFTER_COMPLETION_ONLY',
+          'Online payment via payment gateway is unlocked only after service completion.',
+        );
+      }
+      const planId = 'ZERO_UPFRONT';
       const resolved = resolveEffectiveCategoryPricing(template, input.hubId);
-      const isFixed = resolved.fixedPackageAvailable && resolved.packagePricePaise && resolved.packagePricePaise > 0n;
+      const isFixed = Boolean(resolved.fixedPackageAvailable && resolved.packagePricePaise && resolved.packagePricePaise > 0n);
       const packagePrice = resolved.packagePricePaise || 0n;
-      const diagFee = resolved.diagnosticFeePaise > 0n ? resolved.diagnosticFeePaise : 50000n;
+      const payNowPaise = 0n;
+      const balancePaise = isFixed ? packagePrice : 0n;
 
-      if (isFixed) {
-        if (planId === 'FULL_100') {
-          payNowPaise = packagePrice;
-          balancePaise = 0n;
-        } else if (planId === 'ADVANCE_25') {
-          payNowPaise = (packagePrice * 25n) / 100n;
-          balancePaise = packagePrice - payNowPaise;
-        } else {
-          payNowPaise = 0n;
-          balancePaise = packagePrice;
-        }
-      } else {
-        if (planId === 'DIAGNOSTIC_FEE') {
-          payNowPaise = diagFee;
-          balancePaise = 0n;
-        } else {
-          payNowPaise = 0n;
-          balancePaise = 0n;
-        }
-      }
-
-      let isPaidNow = false;
-      if (payNowPaise > 0n && input.gatewayPaymentId && input.gatewayOrderId) {
-        assertGatewayPaymentSignature(input);
-        await assertCapturedAmount(input, payNowPaise, { exact: true });
-        isPaidNow = true;
-      }
-
-      const initialVerifiedPaid = isPaidNow ? payNowPaise : 0n;
-      const initialOutstanding = isPaidNow ? balancePaise : (isFixed ? packagePrice : 0n);
-      const initialPaymentStatus = isPaidNow ? (balancePaise === 0n ? 'PAID_IN_FULL' : 'PARTIALLY_PAID') : 'UNPAID';
-      const initialDepositStatus = isPaidNow ? (planId === 'DIAGNOSTIC_FEE' ? 'DIAGNOSTIC_PAID' : 'ADVANCE_PAID') : 'NOT_COLLECTED';
+      const initialVerifiedPaid = 0n;
+      const initialOutstanding = isFixed ? packagePrice : 0n;
+      const initialPaymentStatus = 'UNPAID';
+      const initialDepositStatus = 'NOT_COLLECTED';
 
       const planSnapshot = {
         planId,
         payNowPaise: payNowPaise.toString(),
         balancePaise: balancePaise.toString(),
         categoryTitle: template.title,
-        paidAt: isPaidNow ? new Date().toISOString() : null,
+        paidAt: null as string | null,
       };
 
       const sr = await tx.serviceRequest.create({
@@ -1700,32 +1641,14 @@ export class PrismaServiceStore {
         },
       });
 
-      if (isPaidNow) {
-        await tx.servicePaymentRecord.create({
-          data: {
-            serviceRequestId: sr.id,
-            type: planId === 'DIAGNOSTIC_FEE' ? 'DIAGNOSTIC_FEE' : 'BOOKING_ADVANCE',
-            installmentType: planId,
-            amountPaise: payNowPaise,
-            status: ServicePaymentStatus.PAID_VERIFIED,
-            paymentGateway: input.paymentGateway || 'RAZORPAY',
-            gatewayOrderId: input.gatewayOrderId,
-            gatewayPaymentId: input.gatewayPaymentId,
-            gatewaySignature: input.gatewaySignature,
-            idempotencyKey: `booking_${sr.id}_${input.gatewayPaymentId}`,
-            verifiedAt: new Date(),
-          },
-        });
-      }
-
       // Insert Initial Audit / History Event
       await tx.serviceHistoryEvent.create({
         data: {
           serviceRequestId: sr.id,
           fromStatus: null,
           toStatus: ServiceRequestStatus.APPOINTMENT_SCHEDULED,
-          title: isPaidNow ? 'Service Booked with Advance Payment' : 'Service Appointment Booked',
-          description: `Appointment confirmed for ${input.scheduledDate} (${input.scheduledTimeSlot}) at ${hub.name}. Plan: ${planId}.${isPaidNow ? ` Payment of ₹${(Number(payNowPaise) / 100).toLocaleString('en-IN')} verified.` : ' Zero upfront fee.'}`,
+          title: 'Service Appointment Booked',
+          description: `Appointment confirmed for ${input.scheduledDate} (${input.scheduledTimeSlot}) at ${hub.name}. Plan: ${planId}. Pay after service completion.`,
           actorRole: 'CUSTOMER',
           actorId: user.id,
         },
@@ -2236,7 +2159,7 @@ export class PrismaServiceStore {
       }
     }
     if (!hub || !hub.isActive) {
-      hub = await this.db.serviceHub.findFirst({ where: { isActive: true } });
+      hub = await this.db.serviceHub.findFirst({ where: { ...adminManagedHubFilter(), supportsService: true } });
     }
     if (!hub) throw new HttpError(404, 'HUB_NOT_FOUND');
     input.hubId = hub.id;
@@ -3666,6 +3589,24 @@ export class PrismaServiceStore {
     });
     if (!sr) throw new HttpError(404, 'SERVICE_REQUEST_NOT_FOUND');
 
+    const completedStatuses = new Set([
+      'QC_PASSED',
+      'INVOICE_GENERATED',
+      'PAYMENT_PENDING',
+      'PAID',
+      'READY_FOR_COLLECTION',
+      'RETURN_DISPATCHED',
+      'COMPLETED',
+      'INVOICED',
+    ]);
+    if (!completedStatuses.has(sr.status) && sr.invoices.length === 0) {
+      throw new HttpError(
+        409,
+        'SERVICE_PAYMENT_AFTER_COMPLETION_ONLY',
+        'Online payment via payment gateway is allowed only after service completion and final billing.',
+      );
+    }
+
     // Idempotency check: if payment ID already verified
     const existingVerified = sr.payments.find(
       p => p.gatewayPaymentId === input.gatewayPaymentId && p.status === ServicePaymentStatus.PAID_VERIFIED
@@ -3682,6 +3623,15 @@ export class PrismaServiceStore {
     // Production: the recorded amount is what the gateway actually captured, never the client claim.
     const capturedPaise = await assertCapturedAmount(input, claimedPaise, { exact: claimedPaise !== null });
     const amountPaise = capturedPaise ?? claimedPaise ?? (sr.outstandingBalancePaise > 0n ? sr.outstandingBalancePaise : 0n);
+
+    const expectedFullDue = sr.invoices[0]?.outstandingPaise ?? sr.outstandingBalancePaise;
+    if (expectedFullDue > 0n && amountPaise < expectedFullDue) {
+      throw new HttpError(
+        400,
+        'PARTIAL_PAYMENT_NOT_ALLOWED',
+        'Partial payment via payment gateway is blocked. Full settlement after completion is required.',
+      );
+    }
 
     // The booking plan chosen at request time (the ₹500 diagnostic fee, an advance, ...) tells what this payment is for.
     const plan = safeParseJson((sr as any).paymentPlanSnapshot, null) as { planId?: string; payNowPaise?: string; paidAt?: string | null } | null;

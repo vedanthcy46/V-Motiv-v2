@@ -647,32 +647,16 @@ export class PrismaRentalStore {
       const requestedPlanId = input.paymentPlanId || 'FULL_100';
       const hoursToPickup = (hold.startTime.getTime() - Date.now()) / (1000 * 60 * 60);
 
-      let advancePercent = 100;
-      let planType = 'FULL';
-      let planName = 'Pay 100% in Full';
-      let balanceDueAt: Date | null = null;
+      const advancePercent = 100;
+      const planType = 'FULL';
+      const planName = 'Pay 100% in Full';
 
-      if (requestedPlanId === 'ADVANCE_25') {
-        if (hoursToPickup <= 72) {
-          throw new HttpError(400, 'ADVANCE_25_PLAN_ONLY_AVAILABLE_MORE_THAN_72_HOURS_BEFORE_PICKUP');
-        }
-        advancePercent = 25;
-        planType = 'PARTIAL';
-        planName = 'Pay 25% Advance';
-        balanceDueAt = new Date(hold.startTime.getTime() - 24 * 60 * 60 * 1000);
-      } else if (requestedPlanId === 'ADVANCE_50') {
-        if (hoursToPickup <= 24) {
-          throw new HttpError(400, 'ADVANCE_50_PLAN_ONLY_AVAILABLE_MORE_THAN_24_HOURS_BEFORE_PICKUP');
-        }
-        advancePercent = 50;
-        planType = 'PARTIAL';
-        planName = 'Pay 50% Advance';
-        balanceDueAt = new Date(hold.startTime.getTime() - 24 * 60 * 60 * 1000);
-      } else {
-        advancePercent = 100;
-        planType = 'FULL';
-        planName = 'Pay 100% in Full';
-        balanceDueAt = null;
+      if (requestedPlanId === 'ADVANCE_25' || requestedPlanId === 'ADVANCE_50') {
+        throw new HttpError(
+          400,
+          'PARTIAL_PAYMENT_NOT_ALLOWED',
+          'Partial advance payment via payment gateway is disabled. Please pay 100% in full.',
+        );
       }
 
       const advancePaise = (totalRentalPaise * BigInt(advancePercent)) / 100n;
@@ -689,7 +673,7 @@ export class PrismaRentalStore {
         balancePaise: balancePaise.toString(),
         securityDepositPaise: securityDepositPaise.toString(),
         initialPaymentDuePaise: initialPaymentDuePaise.toString(),
-        balanceDueAt: balanceDueAt ? balanceDueAt.toISOString() : null,
+        balanceDueAt: null as string | null,
         policyVersion: 'VMR-POL-2026.1',
       };
 
@@ -723,7 +707,7 @@ export class PrismaRentalStore {
           paymentPlanSnapshot: paymentPlanSnapshot as any,
           rentalPaymentStatus: 'NOT_PAID',
           depositStatus: 'NOT_COLLECTED',
-          balanceDueAt,
+          balanceDueAt: null,
           verifiedPaidPaise: 0n,
           outstandingBalancePaise: totalRentalPaise,
         },
@@ -746,7 +730,7 @@ export class PrismaRentalStore {
         data: {
           bookingId: booking.id,
           type: RentalPaymentType.RENTAL_PREPAYMENT,
-          installmentType: planType === 'PARTIAL' ? 'ADVANCE' : 'FULL',
+          installmentType: 'FULL',
           amountPaise: initialPaymentDuePaise,
           status: RentalPaymentStatus.PENDING,
           paymentGateway: 'RAZORPAY',
@@ -2411,8 +2395,14 @@ export class PrismaRentalStore {
    * Helper: Resolve ServiceHub id from either a ServiceHub id or a Branch id.
    */
   async resolveHubId(idOrBranchId?: string): Promise<string> {
+    const adminRentalHubWhere = {
+      isActive: true,
+      supportsRentals: true,
+      branchId: { not: null },
+      branch: { is: { active: true } },
+    };
     if (!idOrBranchId) {
-      const first = await this.db.serviceHub.findFirst({ where: { isActive: true }, select: { id: true } });
+      const first = await this.db.serviceHub.findFirst({ where: adminRentalHubWhere, select: { id: true } });
       if (first) return first.id;
       throw new HttpError(400, 'NO_ACTIVE_HUBS_AVAILABLE');
     }
@@ -2452,8 +2442,11 @@ export class PrismaRentalStore {
       return upserted.id;
     }
 
-    // 4. Fallback to any active hub
-    const fallback = await this.db.serviceHub.findFirst({ where: { isActive: true }, select: { id: true } });
+    // 4. Fallback to any active Admin-managed rental hub
+    const fallback = await this.db.serviceHub.findFirst({
+      where: { isActive: true, supportsRentals: true, branchId: { not: null }, branch: { is: { active: true } } },
+      select: { id: true },
+    });
     if (fallback) return fallback.id;
 
     return idOrBranchId;
@@ -3410,11 +3403,11 @@ export class PrismaRentalStore {
     const securityDepositPaise = BigInt(quote.securityDepositPaise);
     const balanceDueAt = new Date(startTime.getTime() - 24 * 60 * 60 * 1000);
 
-    const is25Available = hoursToPickup > 72;
+    const is25Available = false;
     const advance25Paise = (totalRentalPaise * 25n) / 100n;
     const balance25Paise = totalRentalPaise - advance25Paise;
 
-    const is50Available = hoursToPickup > 24;
+    const is50Available = false;
     const advance50Paise = (totalRentalPaise * 50n) / 100n;
     const balance50Paise = totalRentalPaise - advance50Paise;
 
@@ -3443,7 +3436,7 @@ export class PrismaRentalStore {
           initialPaymentDuePaise: advance25Paise.toString(),
           balanceDueAt: balanceDueAt.toISOString(),
           isAvailable: is25Available,
-          ineligibilityReason: is25Available ? null : 'Available only when booking more than 72 hours before pickup',
+          ineligibilityReason: 'Partial gateway payments are disabled. Full payment is required.',
         },
         {
           planId: 'ADVANCE_50',
@@ -3456,7 +3449,7 @@ export class PrismaRentalStore {
           initialPaymentDuePaise: advance50Paise.toString(),
           balanceDueAt: balanceDueAt.toISOString(),
           isAvailable: is50Available,
-          ineligibilityReason: is50Available ? null : 'Within 24 hours of pickup, 100% full payment is required',
+          ineligibilityReason: 'Partial gateway payments are disabled. Full payment is required.',
         },
         {
           planId: 'FULL_100',

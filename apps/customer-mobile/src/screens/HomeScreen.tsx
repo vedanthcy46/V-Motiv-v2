@@ -88,39 +88,6 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   OTHER_PROBLEM: HelpCircle,
 };
 
-const FALLBACK_SERVICES: Array<{
-  categoryKey: string;
-  title: string;
-  description: string;
-  fixedPackageAvailable: boolean;
-  packagePricePaise?: string | null;
-}> = [
-  {
-    categoryKey: 'REGULAR_SERVICE',
-    title: 'Periodic Service',
-    description: 'Engine oil, filters & multi-system hub checkup.',
-    fixedPackageAvailable: false,
-  },
-  {
-    categoryKey: 'AC_SERVICE',
-    title: 'AC & Cooling',
-    description: 'Gas refill, coil cleaning & cabin airflow diagnosis.',
-    fixedPackageAvailable: false,
-  },
-  {
-    categoryKey: 'BRAKE_ISSUE',
-    title: 'Brakes & Suspension',
-    description: 'Pad replacement, rotor check & ride stability test.',
-    fixedPackageAvailable: false,
-  },
-  {
-    categoryKey: 'BATTERY_STARTING',
-    title: 'Battery & Electricals',
-    description: 'Cranking health check, alternator & fault scan.',
-    fixedPackageAvailable: false,
-  },
-];
-
 const SECONDARY_ACTIONS: Array<{
   screen: ScreenName;
   title: string;
@@ -260,8 +227,7 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
   };
 
   const displayedServices = useMemo(() => {
-    const source = serviceCategories.length > 0 ? serviceCategories : FALLBACK_SERVICES;
-    return source.slice(0, 4);
+    return serviceCategories.slice(0, 4);
   }, [serviceCategories]);
 
   const serviceRows = useMemo(() => {
@@ -479,7 +445,8 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
           <FestivalBannerCard onNavigateScreen={handleFestivalRoute} />
         ) : null}
 
-        {/* ── Popular Car Services (2x2 Grid) ── */}
+        {/* ── Popular Car Services (2x2 Grid — live catalog only) ── */}
+        {displayedServices.length > 0 ? (
         <View style={styles.sectionBlock}>
           <View style={styles.sectionHeader}>
             <View>
@@ -565,6 +532,7 @@ export function HomeScreen({ navigation }: BottomTabScreenProps<Tabs, 'Home'>) {
             ))}
           </View>
         </View>
+        ) : null}
 
         {/* ── Other V MOTIV Offerings (2x2 Card Grid) ── */}
         <View style={styles.sectionBlock}>

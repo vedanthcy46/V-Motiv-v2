@@ -372,7 +372,7 @@ describe('V MOTIV V2 — Advance Car Rental Platform API Suite', () => {
     expect(res.body[0]).toMatchObject({ id: HUB_ID, supportsRentals: true, kmPolicy: { includedKmPerDay: 300, extraKmRatePaise: '1500' } });
     expect(res.body[1].kmPolicy).toBeNull();
     expect(mockDb.serviceHub.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { isActive: true },
+      where: expect.objectContaining({ isActive: true, supportsRentals: true, branchId: { not: null } }),
       select: { ...stable, rentalIncludedKmPerDay: true, rentalExtraKmRatePaise: true },
     }));
 

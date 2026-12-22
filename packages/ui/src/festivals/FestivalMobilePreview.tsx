@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FestivalEffectsLayer, LottieEffectBadge } from './FestivalEffectsLayer';
 import {
   FESTIVAL_EFFECT_LABELS,
   OFFICIAL_BRAND,
@@ -152,29 +153,16 @@ export function FestivalMobilePreview({
             />
           )}
 
-          {/* Non-Interactive Floating Particle Preview Layer */}
-          {showAnimations && symbols.length > 0 && (
-            <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" aria-hidden="true">
-              {[0, 1, 2, 3, 4, 5].map((idx) => {
-                const leftPct = 8 + ((idx * 17) % 82);
-                const topPct = 14 + ((idx * 19) % 68);
-                const sym = symbols[idx % symbols.length];
-                return (
-                  <span
-                    key={idx}
-                    className="absolute animate-pulse select-none text-base opacity-70"
-                    style={{ left: `${leftPct}%`, top: `${topPct}%` }}
-                  >
-                    {sym === '🖼' && decoAsset ? (
-                      <img src={decoAsset} alt="" className="h-5 w-5 rounded-full object-cover" />
-                    ) : (
-                      sym
-                    )}
-                  </span>
-                );
-              })}
-            </div>
-          )}
+          {/* Non-Interactive Live Lottie Particle Preview Layer */}
+          <FestivalEffectsLayer
+            enabled={showAnimations}
+            effects={theme.animations.effects}
+            speed={theme.animations.speed}
+            density={theme.animations.density}
+            accentColor={palette.accent}
+            secondaryColor={palette.secondary}
+            customAssetUrl={decoAsset}
+          />
 
           {/* Header */}
           <div
@@ -426,10 +414,10 @@ export function FestivalMobilePreview({
               </div>
 
               <div className="relative z-10 my-auto text-center">
-                {theme.greeting.showAnimation && symbols.length > 0 && (
-                  <div className="mb-3 flex justify-center gap-3 text-xl" aria-hidden="true">
-                    {symbols.map((sym, i) => (
-                      <span key={i}>{sym === '🖼' && decoAsset ? '✦' : sym}</span>
+                {theme.greeting.showAnimation && theme.animations.effects.length > 0 && (
+                  <div className="mb-3 flex justify-center gap-3" aria-hidden="true">
+                    {theme.animations.effects.map((eff, i) => (
+                      <LottieEffectBadge key={`${eff}-${i}`} effect={eff} customAssetUrl={decoAsset} size={34} />
                     ))}
                   </div>
                 )}

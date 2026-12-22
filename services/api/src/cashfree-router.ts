@@ -55,6 +55,17 @@ export function publicBaseUrl(req: { protocol: string; get(name: string): string
   return `${req.get('x-forwarded-proto') ?? req.protocol}://${req.get('x-forwarded-host') ?? req.get('host')}`;
 }
 
+const SERVICE_COMPLETED_STATUSES = new Set([
+  'QC_PASSED',
+  'INVOICE_GENERATED',
+  'PAYMENT_PENDING',
+  'PAID',
+  'READY_FOR_COLLECTION',
+  'RETURN_DISPATCHED',
+  'COMPLETED',
+  'INVOICED',
+]);
+
 /**
  * How much a service request can be paid right now: the outstanding balance, or - when that is zero because the booking only has
  * a booking plan to pay (the diagnostic fee, or an advance on a package that has no price yet) - the plan's amount that has not been paid.
@@ -91,18 +102,48 @@ export function createCashfreeRouter(deps: { verify: VerifyToken; db: PrismaClie
       const booking = await deps.db.rentalBooking.findUnique({ where: { id: referenceId }, select: { id: true, customerId: true, bookingNumber: true } });
       if (!booking) throw new HttpError(404, 'RENTAL_BOOKING_NOT_FOUND');
       if (booking.customerId !== userId) throw new HttpError(403, 'FORBIDDEN_BOOKING_OWNER_MISMATCH');
-      const pending = await deps.db.rentalPaymentRecord.findFirst({ where: { bookingId: booking.id, status: 'PENDING' }, orderBy: { createdAt: 'desc' }, select: { amountPaise: true } });
+      const pending = await deps.db.rentalPaymentRecord.findFirst({
+        where: { bookingId: booking.id, status: 'PENDING' },
+        orderBy: { createdAt: 'desc' },
+        select: { amountPaise: true, installmentType: true },
+      });
       if (!pending || pending.amountPaise <= 0n) throw new HttpError(409, 'NOTHING_TO_PAY');
+      if (pending.installmentType === 'ADVANCE') {
+        throw new HttpError(400, 'PARTIAL_PAYMENT_NOT_ALLOWED', 'Partial gateway payments are blocked. Full payment is required.');
+      }
       return { amountPaise: pending.amountPaise, label: `Rental ${booking.bookingNumber}`, orderPrefix: `rent_${booking.bookingNumber.replace(/[^A-Za-z0-9]/g, '').slice(0, 14)}` };
     }
-    const request = await deps.db.serviceRequest.findFirst({ where: { id: referenceId, customerId: { in: [userId, uid].filter(id => /^[0-9a-f-]{36}$/i.test(id)) } }, select: { id: true, outstandingBalancePaise: true, verifiedPaidPaise: true, paymentPlanSnapshot: true, requestNumber: true } as any }) as any;
+    const request = await deps.db.serviceRequest.findFirst({
+      where: { id: referenceId, customerId: { in: [userId, uid].filter(id => /^[0-9a-f-]{36}$/i.test(id)) } },
+      select: {
+        id: true,
+        status: true,
+        outstandingBalancePaise: true,
+        verifiedPaidPaise: true,
+        paymentPlanSnapshot: true,
+        requestNumber: true,
+        invoices: { select: { id: true }, take: 1 },
+      } as any,
+    }) as any;
     if (!request) throw new HttpError(404, 'SERVICE_REQUEST_NOT_FOUND');
-    // The outstanding balance, or the unpaid booking-plan amount (e.g. the ₹500 diagnostic fee) when there is no balance yet.
+    const hasInvoice = Array.isArray(request.invoices) && request.invoices.length > 0;
+    const isCompleted = hasInvoice || (typeof request.status === 'string' && SERVICE_COMPLETED_STATUSES.has(request.status));
+    if (!isCompleted) {
+      throw new HttpError(
+        409,
+        'SERVICE_PAYMENT_AFTER_COMPLETION_ONLY',
+        'Online payment is unlocked only after service completion and final billing.',
+      );
+    }
     const outstanding: bigint = serviceAmountDue(request);
     if (outstanding <= 0n) throw new HttpError(409, 'NOTHING_TO_PAY');
-    const amount = requested ?? outstanding;
-    if (amount > outstanding) throw new HttpError(400, 'AMOUNT_EXCEEDS_BALANCE');
-    return { amountPaise: amount, label: `Service ${request.requestNumber ?? request.id.slice(0, 8)}`, orderPrefix: `svc_${request.id.replace(/-/g, '').slice(0, 12)}` };
+    if (requested !== undefined) {
+      if (requested < outstanding) {
+        throw new HttpError(400, 'PARTIAL_PAYMENT_NOT_ALLOWED', 'Partial payment via payment gateway is blocked. Full payment is required.');
+      }
+      if (requested > outstanding) throw new HttpError(400, 'AMOUNT_EXCEEDS_BALANCE');
+    }
+    return { amountPaise: outstanding, label: `Service ${request.requestNumber ?? request.id.slice(0, 8)}`, orderPrefix: `svc_${request.id.replace(/-/g, '').slice(0, 12)}` };
   }
 
   router.post('/payments/cashfree/orders', auth, async (req, res, next) => {

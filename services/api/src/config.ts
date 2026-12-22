@@ -27,6 +27,8 @@ export function tuneDatabaseUrl(database: URL, env: NodeJS.ProcessEnv = {}): URL
   set('connect_timeout', '30');
   set('pool_timeout', '30');
   if (database.hostname.includes('-pooler')) {
+    // PgBouncer pooler endpoints can reject SCRAM channel_binding resets across cold wakes.
+    database.searchParams.delete('channel_binding');
     set('pgbouncer', 'true');
     const limit = Number(env.DB_CONNECTION_LIMIT);
     set('connection_limit', String(Number.isInteger(limit) && limit >= 1 && limit <= 100 ? limit : 10));

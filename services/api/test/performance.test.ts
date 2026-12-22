@@ -78,7 +78,8 @@ describe('database connection settings', () => {
   const tuned = (url: string, env: NodeJS.ProcessEnv = {}) => tuneDatabaseUrl(new URL(url), env).searchParams;
 
   it('gives a pooled Neon address pgbouncer mode, a connection limit and timeouts', () => {
-    const params = tuned('postgresql://u:p@ep-cool-123-pooler.ap-southeast-1.aws.neon.tech/db?sslmode=require');
+    const params = tuned('postgresql://u:p@ep-cool-123-pooler.ap-southeast-1.aws.neon.tech/db?sslmode=require&channel_binding=require');
+    expect(params.has('channel_binding')).toBe(false);
     expect(params.get('pgbouncer')).toBe('true');
     expect(params.get('connection_limit')).toBe('10');
     expect(params.get('connect_timeout')).toBe('30');

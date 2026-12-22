@@ -18,6 +18,20 @@ interface FestivalAnimationsProps {
   customAssetUrl?: string | null;
 }
 
+const MOBILE_NOTO_WEBP: Record<FestivalAnimationEffect, string> = {
+  SNOWFLAKES: 'https://fonts.gstatic.com/s/e/notoemoji/latest/2744/512.webp',
+  GIFT_BOXES: 'https://fonts.gstatic.com/s/e/notoemoji/latest/1f381/512.webp',
+  STARS: 'https://fonts.gstatic.com/s/e/notoemoji/latest/1f31f/512.webp',
+  DIYAS: 'https://fonts.gstatic.com/s/e/notoemoji/latest/1fa94/512.webp',
+  GLOW_PARTICLES: 'https://fonts.gstatic.com/s/e/notoemoji/latest/2728/512.webp',
+  LIGHTS: 'https://fonts.gstatic.com/s/e/notoemoji/latest/1f4a1/512.webp',
+  CONFETTI: 'https://fonts.gstatic.com/s/e/notoemoji/latest/1f38a/512.webp',
+  FLOWERS: 'https://fonts.gstatic.com/s/e/notoemoji/latest/1f338/512.webp',
+  MANGO_LEAVES: 'https://fonts.gstatic.com/s/e/notoemoji/latest/1f343/512.webp',
+  TRICOLOUR_RIBBONS: 'https://fonts.gstatic.com/s/e/notoemoji/latest/1f386/512.webp',
+  CUSTOM_ASSET: 'https://fonts.gstatic.com/s/e/notoemoji/latest/2728/512.webp',
+};
+
 function ParticleGraphic({
   effect,
   index,
@@ -35,13 +49,27 @@ function ParticleGraphic({
   assetBroken: boolean;
   onAssetError: () => void;
 }) {
+  const [notoBroken, setNotoBroken] = useState(false);
+
   if (effect === 'CUSTOM_ASSET' && customAssetUrl && !assetBroken) {
     return (
       <Image
         source={{ uri: customAssetUrl }}
-        style={{ width: 22, height: 22, borderRadius: 6 }}
+        style={{ width: 26, height: 26, borderRadius: 6 }}
         resizeMode="contain"
         onError={onAssetError}
+      />
+    );
+  }
+
+  const notoUrl = MOBILE_NOTO_WEBP[effect];
+  if (notoUrl && !notoBroken) {
+    return (
+      <Image
+        source={{ uri: notoUrl }}
+        style={{ width: effect === 'STARS' || effect === 'GLOW_PARTICLES' ? 24 : 28, height: effect === 'STARS' || effect === 'GLOW_PARTICLES' ? 24 : 28 }}
+        resizeMode="contain"
+        onError={() => setNotoBroken(true)}
       />
     );
   }
@@ -49,14 +77,14 @@ function ParticleGraphic({
   switch (effect) {
     case 'SNOWFLAKES':
       return (
-        <Svg width={18} height={18} viewBox="0 0 24 24">
+        <Svg width={20} height={20} viewBox="0 0 24 24">
           <Path
             d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1"
-            stroke="#FFFFFF"
-            strokeWidth={2}
+            stroke="#38BDF8"
+            strokeWidth={2.2}
             strokeLinecap="round"
           />
-          <Circle cx={12} cy={12} r={2.5} fill={accentColor} />
+          <Circle cx={12} cy={12} r={2.8} fill={accentColor} />
         </Svg>
       );
     case 'GIFT_BOXES':
@@ -124,10 +152,10 @@ function ParticleGraphic({
     case 'STARS':
     default:
       return (
-        <Svg width={16} height={16} viewBox="0 0 24 24">
+        <Svg width={18} height={18} viewBox="0 0 24 24">
           <Path
             d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2Z"
-            fill={index % 2 === 0 ? accentColor : '#FFFFFF'}
+            fill={index % 2 === 0 ? accentColor : '#F59E0B'}
           />
         </Svg>
       );

@@ -290,9 +290,8 @@ export function ServiceHomeScreen() {
       const res = await fetchCategoryPaymentOptions(catKey, hubId);
       setPaymentOptionsResponse(res);
       if (res.options && res.options.length > 0) {
-        const rec = res.options.find(o => o.isRecommended) || res.options[0];
-        const initialPlanId = rec?.planId || (rec as any)?.id || 'ZERO_UPFRONT';
-        setSelectedPlanId(initialPlanId);
+        const zero = res.options.find(o => (o.planId || (o as any).id) === 'ZERO_UPFRONT');
+        setSelectedPlanId(zero ? 'ZERO_UPFRONT' : 'ZERO_UPFRONT');
       }
     } catch (err) {
       console.warn('Failed to load category payment options', err);
@@ -940,7 +939,13 @@ export function ServiceHomeScreen() {
         <Text style={{ color: c.textMuted, fontSize: 12, marginBottom: space.sm }}>
           Available service centers in {userCity}:
         </Text>
-        {cityHubs.map((h: ServiceHub, hIdx) => {
+        {cityHubs.length === 0 ? (
+          <View style={{ paddingVertical: 14, alignItems: 'center' }}>
+            <Text style={{ color: c.textMuted, fontSize: 13, textAlign: 'center' }}>
+              No Admin-configured service hubs available right now. Please check back soon.
+            </Text>
+          </View>
+        ) : cityHubs.map((h: ServiceHub, hIdx) => {
           const isSelected = selectedHub?.id === h.id;
           return (
             <TouchableOpacity
@@ -966,8 +971,9 @@ export function ServiceHomeScreen() {
       </View>
 
       <TouchableOpacity
+        disabled={!selectedHub}
         onPress={() => setStep(5)}
-        style={[styles.continueBtn, { backgroundColor: c.accent }]}
+        style={[styles.continueBtn, { backgroundColor: c.accent, opacity: selectedHub ? 1 : 0.45 }]}
       >
         <Text style={styles.continueBtnText}>Next: Schedule Appointment</Text>
         <ChevronRight size={18} color="#061A38" />
@@ -1084,32 +1090,21 @@ export function ServiceHomeScreen() {
     // Doorstep pickup/drop is priced by distance and confirmed by the workshop, so it is never added to the total here.
     const totalEst = packageAmount;
 
-    const availableOptions = paymentOptionsResponse?.options || [
+    const rawOptions = paymentOptionsResponse?.options || [
       {
         planId: 'ZERO_UPFRONT',
-        title: 'Zero Upfront Booking',
-        description: 'Pay ₹0 today. Full inspection and estimate approval before work commences. Settle at workshop.',
+        title: 'Pay After Service Completion',
+        description: 'Pay ₹0 today. Full inspection and estimate approval before work starts; settle in full via Payment Gateway or at the workshop after completion.',
         payNowPaise: '0',
         balancePaise: isPackage ? String(totalEst * 100) : '0',
         isRecommended: true,
       },
-      {
-        planId: 'PARTIAL_ADVANCE_25',
-        title: 'Priority Advance (25%)',
-        description: 'Pay 25% today to lock bay and technician priority. Remaining balance settled post-service.',
-        percentage: 25,
-        payNowPaise: isPackage ? String(Math.round(totalEst * 25)) : '12500',
-        balancePaise: isPackage ? String(Math.round(totalEst * 75)) : '37500',
-      },
-      {
-        planId: 'FULL_PAYMENT_100',
-        title: 'Full Advance Payment (100%)',
-        description: 'Pay 100% upfront for express vehicle release without checkout delays.',
-        percentage: 100,
-        payNowPaise: isPackage ? String(totalEst * 100) : '50000',
-        balancePaise: '0',
-      },
     ];
+    const filteredOptions = rawOptions.filter((o) => {
+      const k = o.planId || (o as any).id;
+      return k === 'ZERO_UPFRONT';
+    });
+    const availableOptions = filteredOptions.length > 0 ? filteredOptions : [rawOptions[0]!];
 
     const currentSelectedPlan = availableOptions.find(o => (o.planId || (o as any).id) === selectedPlanId) || availableOptions[0];
     const payNowRupees = currentSelectedPlan ? Math.round(Number(currentSelectedPlan.payNowPaise) / 100) : 0;
@@ -1199,10 +1194,10 @@ export function ServiceHomeScreen() {
         {/* PAYMENT OPTIONS SELECTOR */}
         <View style={{ marginTop: 6 }}>
           <Text style={{ fontSize: 16, fontWeight: '700', color: c.text, marginBottom: 4 }}>
-            Choose Booking Payment Option
+            Booking Payment Terms
           </Text>
           <Text style={{ fontSize: 13, color: c.textMuted, marginBottom: 12 }}>
-            Select an authorized advance payment plan or choose zero upfront booking.
+            Pay ₹0 today. Online payment unlocks once your service is completed and final invoice is ready.
           </Text>
 
           {loadingPaymentOptions ? (

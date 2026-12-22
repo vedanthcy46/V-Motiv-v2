@@ -130,15 +130,9 @@ export function RentalCheckoutScreen({ route, navigation }: Props) {
         const data = await fetchRentalPaymentOptions(holdId);
         if (!isMounted) return;
         if (data?.plans && data.plans.length > 0) {
-          setPlans(data.plans);
-          const defaultPlan =
-            data.plans.find(p => p.planId === 'ADVANCE_25' && p.isAvailable) ||
-            data.plans.find(p => p.planId === 'ADVANCE_50' && p.isAvailable) ||
-            data.plans.find(p => p.isAvailable) ||
-            data.plans[0];
-          if (defaultPlan) {
-            setSelectedPlanId(defaultPlan.planId);
-          }
+          const fullOnly = data.plans.filter(p => p.type !== 'PARTIAL' && p.isAvailable);
+          setPlans(fullOnly.length > 0 ? fullOnly : data.plans.filter(p => p.planId === 'FULL_100'));
+          setSelectedPlanId('FULL_100');
         }
       } catch (err) {
         console.warn('Failed to load rental payment options, using local quote breakdown:', err);
@@ -549,7 +543,7 @@ export function RentalCheckoutScreen({ route, navigation }: Props) {
             </Text>
           </View>
           <Text style={[styles.cardSubtitle, { color: colors.textSecondary }]}>
-            Choose how you want to pay for this rental. Policy permits partial advance or 100% full payment.
+            Partial advance payments via Payment Gateway are disabled. Full 100% rental payment confirms your booking.
           </Text>
 
           {loadingPlans ? (

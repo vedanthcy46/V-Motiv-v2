@@ -9,6 +9,7 @@ import {
   FESTIVAL_EFFECT_LABELS,
   FESTIVAL_SCREEN_LABELS,
   FestivalMobilePreview,
+  LottieEffectBadge,
   SelectField,
   TextField,
   TextareaField,
@@ -545,7 +546,7 @@ export function FestivalStudioManager({ user }: { user: User }) {
                             active ? 'border-primary bg-primary/10 text-primary' : 'border-base-300 hover:bg-base-200/70'
                           }`}
                         >
-                          <span className="text-base">{eff.symbol}</span>
+                          <LottieEffectBadge effect={eff.key} size={24} />
                           <span>{eff.label}</span>
                         </button>
                       );

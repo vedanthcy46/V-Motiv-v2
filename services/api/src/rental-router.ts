@@ -310,17 +310,34 @@ export function createRentalCustomerRouter(deps: {
       // available while a production database is receiving the rentals migration
       // that adds ServiceHub.supportsRentals.
       const stable = { id: true, name: true, city: true, address: true, code: true, isActive: true } as const;
+      const staticSeedCodes = ['HUB-CHN-01', 'HUB-BLR-01', 'HUB-HYD-01', 'HUB-COI-01'];
+      const adminRentalWhere = {
+        isActive: true,
+        supportsRentals: true,
+        branchId: { not: null },
+        branch: { is: { active: true } },
+        NOT: {
+          AND: [
+            { code: { in: staticSeedCodes } },
+            { branch: { is: { code: { notIn: staticSeedCodes } } } },
+          ],
+        },
+      };
       let hubs: Array<Record<string, any>>;
       try {
         // Includes the administrator-set km policy (free km per day, excess-km rate) for this hub.
         hubs = await deps.db.serviceHub.findMany({
-          where: { isActive: true },
+          where: adminRentalWhere,
           select: { ...stable, rentalIncludedKmPerDay: true, rentalExtraKmRatePaise: true },
           orderBy: { city: 'asc' },
         });
       } catch {
         // Database not yet migrated with the km policy columns: serve the stable fields only.
-        hubs = await deps.db.serviceHub.findMany({ where: { isActive: true }, select: stable, orderBy: { city: 'asc' } });
+        hubs = await deps.db.serviceHub.findMany({
+          where: { isActive: true, branchId: { not: null } },
+          select: stable,
+          orderBy: { city: 'asc' },
+        });
       }
       res.json(
         hubs.map(({ rentalIncludedKmPerDay, rentalExtraKmRatePaise, ...hub }) => ({

@@ -10,10 +10,13 @@ process.emitWarning = function (warning: any, ...args: any[]) {
 };
 
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { applicationDefault, cert, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { PrismaClient } from '@prisma/client';
+import { neonConfig } from '@neondatabase/serverless';
+import { PrismaNeon } from '@prisma/adapter-neon';
 import { createApp } from './app.js';
 import { readConfig } from './config.js';
 import { PrismaIdentityStore } from './identity-store.js';
@@ -86,11 +89,35 @@ const firebase = initializeApp({
   credential: firebaseCredential,
   projectId: config.FIREBASE_PROJECT_ID,
 });
-const db = new PrismaClient({
-  datasourceUrl: config.DATABASE_URL || undefined,
-  transactionOptions: { timeout: 15000, maxWait: 5000 },
-  log: [{ emit: 'event', level: 'query' }],
-});
+function createServerPrismaClient(databaseUrl: string): PrismaClient {
+  const isNeon = new URL(databaseUrl).hostname.endsWith('.neon.tech');
+  if (isNeon && process.env.DB_TRANSPORT !== 'tcp') {
+    try {
+      neonConfig.poolQueryViaFetch = true;
+      if (typeof WebSocket !== 'undefined') {
+        neonConfig.webSocketConstructor = WebSocket;
+      } else {
+        const require = createRequire(import.meta.url);
+        neonConfig.webSocketConstructor = require('ws');
+      }
+      const adapter = new PrismaNeon({ connectionString: databaseUrl });
+      return new PrismaClient({
+        adapter,
+        transactionOptions: { timeout: 15000, maxWait: 5000 },
+        log: [{ emit: 'event', level: 'query' }],
+      });
+    } catch (adapterErr) {
+      console.warn('[PRISMA_NEON_FALLBACK]', adapterErr instanceof Error ? adapterErr.message : adapterErr);
+    }
+  }
+  return new PrismaClient({
+    datasourceUrl: databaseUrl || undefined,
+    transactionOptions: { timeout: 15000, maxWait: 5000 },
+    log: [{ emit: 'event', level: 'query' }],
+  });
+}
+
+const db = createServerPrismaClient(config.DATABASE_URL);
 // Slow-query and slow-request logging, to find what is actually slow. SLOW_QUERY_MS / SLOW_REQUEST_MS change the thresholds; 0 turns one off.
 const slowQueryMs = milliseconds(process.env.SLOW_QUERY_MS, 1000);
 const slowRequestMs = milliseconds(process.env.SLOW_REQUEST_MS, 1500);
@@ -125,7 +152,6 @@ if (config.EMAIL_DELIVERY_ENABLED === 'true' && config.RESEND_API_KEY && config.
     const pollMs = Math.max(1000, milliseconds(process.env.EMAIL_POLL_MS, 15_000));
     emailInterval = setInterval(() => { void drainOutbox?.(); }, pollMs);
     emailInterval.unref();
-    void drainOutbox();
     console.info(`[EMAIL ENGINE] Active · outbox checked every ${Math.round(pollMs / 1000)}s and right after an email is queued, via ${config.EMAIL_FROM}`);
   } catch (err: any) {
     console.warn('[EMAIL ENGINE] Delivery disabled or not configured:', err?.message || err);
@@ -191,6 +217,7 @@ const app = createApp({
 });
 // Before serving: add any column the code now reads that this database does not have yet (see service-repair.ts).
 await ensureSchemaAdditions(db);
+void drainOutbox?.();
 const server = app.listen(config.PORT, '0.0.0.0', () => console.info(`V MOTIV V2 API listening on 0.0.0.0:${config.PORT}`));
 attachConnectRealtime(server);
 

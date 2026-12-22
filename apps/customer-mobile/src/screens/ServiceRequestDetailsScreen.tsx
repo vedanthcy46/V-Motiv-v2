@@ -205,9 +205,9 @@ export function ServiceRequestDetailsScreen() {
   const handlePayBalance = async () => {
     if (!request) return;
     const outstandingRupees = Math.round(Number(request.outstandingBalancePaise || 0) / 100);
-    const amountToPay = customPayAmountRupees > 0 ? customPayAmountRupees : outstandingRupees;
+    const amountToPay = outstandingRupees;
     if (amountToPay <= 0) {
-      Alert.alert('Invalid Amount', 'Please specify a valid payment amount.');
+      Alert.alert('Invalid Amount', 'No full settlement balance is pending.');
       return;
     }
 
@@ -224,7 +224,7 @@ export function ServiceRequestDetailsScreen() {
           gatewaySignature: 'demo_sig_verified_vmotiv',
           amountPaise: (BigInt(amountToPay) * 100n).toString(),
           paymentGateway: 'DEMO',
-          installmentType: amountToPay >= outstandingRupees ? 'FINAL_BALANCE' : 'INTERMEDIATE_ADVANCE',
+          installmentType: 'FINAL_BALANCE',
         });
       } else if (paid.outcome !== 'PAID') {
         // The payment card has already shown the result (failed / still confirming).
@@ -597,28 +597,39 @@ export function ServiceRequestDetailsScreen() {
                 </View>
               )}
 
-              {/* Action Button: Pay Remaining Balance */}
+              {/* Action Button: Full Settlement Unlocked Only After Completion */}
               {!isCancelled && outstanding > 0 && (
-                <TouchableOpacity
-                  onPress={() => {
-                    setCustomPayAmountRupees(outstanding);
-                    setPayBalanceModalVisible(true);
-                  }}
-                  style={{
-                    backgroundColor: c.accent,
-                    paddingVertical: 12,
-                    borderRadius: 8,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexDirection: 'row',
-                    gap: 6,
-                  }}
-                >
-                  <CreditCard size={18} color="#061A38" />
-                  <Text style={{ color: '#061A38', fontWeight: '800', fontSize: 14 }}>
-                    Pay Remaining Balance (₹{outstanding.toLocaleString('en-IN')})
-                  </Text>
-                </TouchableOpacity>
+                ['QC_PASSED', 'INVOICE_GENERATED', 'PAYMENT_PENDING', 'READY_FOR_COLLECTION', 'RETURN_DISPATCHED', 'COMPLETED', 'INVOICED'].includes(request.status) || Boolean(latestInvoice) ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setCustomPayAmountRupees(outstanding);
+                      setPayBalanceModalVisible(true);
+                    }}
+                    style={{
+                      backgroundColor: c.accent,
+                      paddingVertical: 12,
+                      borderRadius: 8,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexDirection: 'row',
+                      gap: 6,
+                    }}
+                  >
+                    <CreditCard size={18} color="#061A38" />
+                    <Text style={{ color: '#061A38', fontWeight: '800', fontSize: 14 }}>
+                      Pay Full Balance (₹{outstanding.toLocaleString('en-IN')})
+                    </Text>
+                  </TouchableOpacity>
+                ) : (
+                  <View style={{ backgroundColor: isDark ? 'rgba(247, 181, 3, 0.08)' : '#FFFBEB', borderColor: 'rgba(247, 181, 3, 0.35)', borderWidth: 1, borderRadius: 8, padding: 12 }}>
+                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: c.text }}>
+                      Pay After Service Completion
+                    </Text>
+                    <Text style={{ fontSize: 11.5, color: c.textMuted, marginTop: 3 }}>
+                      Partial online advances are disabled. Full Payment Gateway checkout unlocks automatically once workshop QC & billing finish.
+                    </Text>
+                  </View>
+                )
               )}
             </View>
           );
@@ -951,30 +962,29 @@ export function ServiceRequestDetailsScreen() {
       >
         <SandboxPaymentBanner />
         <Text style={{ fontSize: 13, color: c.textMuted, marginBottom: 12 }}>
-          Make an immediate secure payment via Razorpay UPI, Card, or Net Banking to settle your service balance.
+          Partial gateway payments are disabled. Complete the full final invoice payment via Cashfree / Razorpay below.
         </Text>
 
-        <Text style={{ fontSize: 12, fontWeight: '700', color: c.textMuted, marginBottom: 4 }}>
-          Amount to Pay (₹)
-        </Text>
-        <TextInput
+        <View
           style={{
             backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#F3F4F6',
-            color: c.text,
             borderWidth: 1,
             borderColor: c.border,
             borderRadius: 8,
             padding: 12,
-            fontSize: 16,
-            fontWeight: '700',
             marginBottom: 16,
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
           }}
-          keyboardType="numeric"
-          value={String(customPayAmountRupees)}
-          onChangeText={t => setCustomPayAmountRupees(Number(t) || 0)}
-          returnKeyType="done"
-          onSubmitEditing={Keyboard.dismiss}
-        />
+        >
+          <Text style={{ fontSize: 12.5, fontWeight: '700', color: c.textMuted }}>
+            Full Settlement Amount
+          </Text>
+          <Text style={{ fontSize: 18, fontWeight: '800', color: c.accent }}>
+            ₹{Math.round(Number(request.outstandingBalancePaise || 0) / 100).toLocaleString('en-IN')}
+          </Text>
+        </View>
 
         <View style={{ gap: 8, marginBottom: 20 }}>
           {[
