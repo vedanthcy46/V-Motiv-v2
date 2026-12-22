@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StatusBar as NativeStatusBar, View } from 'react-native';
 import { NavigationContainer, DarkTheme, DefaultTheme, type LinkingOptions } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -55,6 +55,16 @@ function Root() {
   const [enrolledFactorCount, setEnrolledFactorCount] = useState<number | null>(null);
   const [youtubeInviteChannel, setYoutubeInviteChannel] = useState<PublicYouTubeConfig | null>(null);
   const [youtubeInviteVisible, setYoutubeInviteVisible] = useState(false);
+  const prevAuthStateRef = useRef(state);
+  const pendingFreshLoginRef = useRef(false);
+
+  if (prevAuthStateRef.current === 'signed-out' && state === 'signed-in') {
+    pendingFreshLoginRef.current = true;
+  }
+  if (state === 'signed-out') {
+    pendingFreshLoginRef.current = false;
+  }
+  prevAuthStateRef.current = state;
 
   const onboardingCompleted = state === 'signed-in' && Boolean(profile?.termsAcceptedAt && profile?.phone) && !isInspector;
 
@@ -66,14 +76,16 @@ function Root() {
         active = false;
       };
     }
+    const cameFromFreshLogin = pendingFreshLoginRef.current;
+    pendingFreshLoginRef.current = false;
     void (async () => {
       try {
         const justRegistered = await consumeOnboardingJustCompleted();
-        const status = await fetchOnboardingYouTubeState(justRegistered);
+        const status = await fetchOnboardingYouTubeState(justRegistered || cameFromFreshLogin, profile?.id);
         if (!active || !canShowOnboardingYouTube(status)) return;
         setYoutubeInviteChannel(status?.channel ?? null);
         setYoutubeInviteVisible(true);
-        postOnboardingYouTubeEvent('SHOWN');
+        postOnboardingYouTubeEvent('SHOWN', profile?.id);
       } catch {
         // Non-blocking: never interrupt user access if YouTube prompt check fails.
       }
@@ -132,16 +144,16 @@ function Root() {
         visible={youtubeInviteVisible}
         channel={youtubeInviteChannel}
         onVisitChannel={() => {
-          postOnboardingYouTubeEvent('OPENED_CHANNEL');
+          postOnboardingYouTubeEvent('OPENED_CHANNEL', profile?.id);
           setYoutubeInviteVisible(false);
           void openOfficialYouTubeChannel(youtubeInviteChannel?.channelUrl);
         }}
         onMaybeLater={() => {
-          postOnboardingYouTubeEvent('REMIND_LATER');
+          postOnboardingYouTubeEvent('REMIND_LATER', profile?.id);
           setYoutubeInviteVisible(false);
         }}
         onDismiss={() => {
-          postOnboardingYouTubeEvent('DISMISSED');
+          postOnboardingYouTubeEvent('DISMISSED', profile?.id);
           setYoutubeInviteVisible(false);
         }}
       />

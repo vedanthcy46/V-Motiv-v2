@@ -257,55 +257,76 @@ export class BrandSocialStore {
     event: 'SHOWN' | 'OPENED_CHANNEL' | 'DISMISSED' | 'REMIND_LATER',
     now: Date = new Date(),
   ) {
-    const user = await this.db.user.findUnique({
-      where: { firebaseUid: uid },
-      select: { id: true },
-    });
-    if (!user) throw new HttpError(404, 'USER_NOT_FOUND', 'Customer account not found.');
-
-    const existing = await this.db.customerOnboardingInteraction.findUnique({
-      where: { userId_promptKey: { userId: user.id, promptKey: 'youtube_subscribe' } },
-    });
-
-    const remindAfterAt =
-      event === 'REMIND_LATER' ? new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000) : null;
-
-    // Never downgrade a terminal OPENED_CHANNEL or DISMISSED state back to SHOWN.
-    const keepTerminalState =
-      event === 'SHOWN' && (existing?.state === 'OPENED_CHANNEL' || existing?.state === 'DISMISSED');
-
-    const nextState: OnboardingPromptStateValue = keepTerminalState
-      ? (existing!.state as OnboardingPromptStateValue)
-      : event;
-
-    const updated = await this.db.customerOnboardingInteraction.upsert({
-      where: { userId_promptKey: { userId: user.id, promptKey: 'youtube_subscribe' } },
-      create: {
-        userId: user.id,
-        promptKey: 'youtube_subscribe',
-        state: nextState as never,
+    let userId: string | null = null;
+    try {
+      const user = await this.db.user.findUnique({
+        where: { firebaseUid: uid },
+        select: { id: true },
+      });
+      if (!user) throw new HttpError(404, 'USER_NOT_FOUND', 'Customer account not found.');
+      userId = user.id;
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      return {
+        state: event,
         shownCount: event === 'SHOWN' ? 1 : 0,
-        lastShownAt: event === 'SHOWN' ? now : null,
-        openedChannelAt: event === 'OPENED_CHANNEL' ? now : null,
-        dismissedAt: event === 'DISMISSED' ? now : null,
-        remindAfterAt,
-      },
-      update: {
-        state: nextState as never,
-        ...(event === 'SHOWN'
-          ? { shownCount: { increment: 1 }, lastShownAt: now }
-          : {}),
-        ...(event === 'OPENED_CHANNEL' ? { openedChannelAt: now } : {}),
-        ...(event === 'DISMISSED' ? { dismissedAt: now } : {}),
-        ...(event === 'REMIND_LATER' ? { remindAfterAt } : {}),
-      },
-    });
+        openedChannelAt: event === 'OPENED_CHANNEL' ? now.toISOString() : null,
+        dismissedAt: event === 'DISMISSED' ? now.toISOString() : null,
+      };
+    }
 
-    return {
-      state: updated.state,
-      shownCount: updated.shownCount,
-      openedChannelAt: updated.openedChannelAt?.toISOString() ?? null,
-      dismissedAt: updated.dismissedAt?.toISOString() ?? null,
-    };
+    try {
+      const existing = await this.db.customerOnboardingInteraction.findUnique({
+        where: { userId_promptKey: { userId, promptKey: 'youtube_subscribe' } },
+      });
+
+      const remindAfterAt =
+        event === 'REMIND_LATER' ? new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000) : null;
+
+      // Never downgrade a terminal OPENED_CHANNEL or DISMISSED state back to SHOWN.
+      const keepTerminalState =
+        event === 'SHOWN' && (existing?.state === 'OPENED_CHANNEL' || existing?.state === 'DISMISSED');
+
+      const nextState: OnboardingPromptStateValue = keepTerminalState
+        ? (existing!.state as OnboardingPromptStateValue)
+        : event;
+
+      const updated = await this.db.customerOnboardingInteraction.upsert({
+        where: { userId_promptKey: { userId, promptKey: 'youtube_subscribe' } },
+        create: {
+          userId,
+          promptKey: 'youtube_subscribe',
+          state: nextState as never,
+          shownCount: event === 'SHOWN' ? 1 : 0,
+          lastShownAt: event === 'SHOWN' ? now : null,
+          openedChannelAt: event === 'OPENED_CHANNEL' ? now : null,
+          dismissedAt: event === 'DISMISSED' ? now : null,
+          remindAfterAt,
+        },
+        update: {
+          state: nextState as never,
+          ...(event === 'SHOWN'
+            ? { shownCount: { increment: 1 }, lastShownAt: now }
+            : {}),
+          ...(event === 'OPENED_CHANNEL' ? { openedChannelAt: now } : {}),
+          ...(event === 'DISMISSED' ? { dismissedAt: now } : {}),
+          ...(event === 'REMIND_LATER' ? { remindAfterAt } : {}),
+        },
+      });
+
+      return {
+        state: updated.state,
+        shownCount: updated.shownCount,
+        openedChannelAt: updated.openedChannelAt?.toISOString() ?? null,
+        dismissedAt: updated.dismissedAt?.toISOString() ?? null,
+      };
+    } catch {
+      return {
+        state: event,
+        shownCount: event === 'SHOWN' ? 1 : 0,
+        openedChannelAt: event === 'OPENED_CHANNEL' ? now.toISOString() : null,
+        dismissedAt: event === 'DISMISSED' ? now.toISOString() : null,
+      };
+    }
   }
 }

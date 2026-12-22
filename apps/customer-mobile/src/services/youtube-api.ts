@@ -12,12 +12,35 @@ import {
 
 const YOUTUBE_CACHE_KEY = 'vmotiv.social.youtube.v1';
 const JUST_REGISTERED_KEY = 'vmotiv.onboarding.just_registered.v1';
+const LOCAL_YOUTUBE_ACTION_PREFIX = 'vmotiv.youtube.handled.v1.';
+
+/**
+ * Fallback used strictly when the network or un-updated server endpoint fails to respond.
+ * Whenever the server responds 200 OK (including configured=false / profileVisible=false),
+ * server/Admin configuration strictly takes precedence.
+ */
+export const DEFAULT_FALLBACK_YOUTUBE_CONFIG: PublicYouTubeConfig = {
+  channelKey: 'youtube',
+  configured: true,
+  channelName: 'V MOTIV',
+  displayName: 'Official V MOTIV YouTube channel',
+  channelHandle: '@v-motiv-26',
+  channelUrl: 'https://www.youtube.com/@v-motiv-26',
+  profileVisible: true,
+  onboardingVisible: true,
+  invitationHeading: 'Stay Connected with V MOTIV!',
+  invitationDescription:
+    'Subscribe to our YouTube channel for useful car tips, vehicle updates, buying and selling guidance, and more.',
+  ctaLabel: 'Visit Our YouTube Channel',
+  frequencyPolicy: 'ONCE_AFTER_SIGNUP',
+  updatedAt: null,
+};
 
 let memoryJustRegistered = false;
 
 /**
- * Called right after OnboardingScreen completes account setup so only genuinely newly
- * onboarded users receive the optional YouTube channel invitation once.
+ * Called right after OnboardingScreen completes account setup so newly
+ * registered users receive the optional YouTube channel invitation once.
  */
 export async function markOnboardingJustCompleted(): Promise<void> {
   memoryJustRegistered = true;
@@ -63,23 +86,65 @@ export async function fetchPublicYouTubeConfig(): Promise<PublicYouTubeConfig | 
     await AsyncStorage.setItem(YOUTUBE_CACHE_KEY, JSON.stringify(data)).catch(() => {});
     return data;
   } catch {
-    return readCachedYouTubeConfig();
+    const cached = await readCachedYouTubeConfig();
+    return cached ?? DEFAULT_FALLBACK_YOUTUBE_CONFIG;
   }
 }
 
-export async function fetchOnboardingYouTubeState(justRegistered: boolean): Promise<OnboardingYouTubeStatus | null> {
+async function readLocalYouTubeAction(userId?: string | null): Promise<string | null> {
+  if (!userId) return null;
   try {
-    return await withDeadline(
-      api<OnboardingYouTubeStatus>(`/me/onboarding/youtube?justRegistered=${justRegistered ? 'true' : 'false'}`),
-      6_000,
-      'YOUTUBE_ONBOARDING_TIMEOUT',
-    );
+    return await AsyncStorage.getItem(`${LOCAL_YOUTUBE_ACTION_PREFIX}${userId}`);
   } catch {
     return null;
   }
 }
 
-export function postOnboardingYouTubeEvent(event: YouTubeOnboardingEvent): void {
+async function writeLocalYouTubeAction(userId: string | null | undefined, event: YouTubeOnboardingEvent): Promise<void> {
+  if (!userId) return;
+  if (event === 'OPENED_CHANNEL' || event === 'DISMISSED' || event === 'REMIND_LATER') {
+    await AsyncStorage.setItem(`${LOCAL_YOUTUBE_ACTION_PREFIX}${userId}`, event).catch(() => {});
+  }
+}
+
+export async function fetchOnboardingYouTubeState(
+  justLoggedInOrRegistered: boolean,
+  userId?: string | null,
+): Promise<OnboardingYouTubeStatus | null> {
+  const localAction = await readLocalYouTubeAction(userId);
+  try {
+    const status = await withDeadline(
+      api<OnboardingYouTubeStatus>(
+        `/me/onboarding/youtube?justRegistered=${justLoggedInOrRegistered ? 'true' : 'false'}`,
+      ),
+      6_000,
+      'YOUTUBE_ONBOARDING_TIMEOUT',
+    );
+    if (status.state === 'OPENED_CHANNEL' || status.state === 'DISMISSED') {
+      return status;
+    }
+    if (localAction === 'OPENED_CHANNEL' || localAction === 'DISMISSED') {
+      return { ...status, shouldShow: false, state: localAction };
+    }
+    return status;
+  } catch {
+    // Graceful fallback if API endpoint is unavailable or older server build is running.
+    if (localAction === 'OPENED_CHANNEL' || localAction === 'DISMISSED' || localAction === 'REMIND_LATER') {
+      return null;
+    }
+    if (!justLoggedInOrRegistered) return null;
+    const channel = (await readCachedYouTubeConfig()) ?? DEFAULT_FALLBACK_YOUTUBE_CONFIG;
+    return {
+      shouldShow: true,
+      state: 'NOT_SHOWN',
+      shownCount: 0,
+      channel,
+    };
+  }
+}
+
+export function postOnboardingYouTubeEvent(event: YouTubeOnboardingEvent, userId?: string | null): void {
+  void writeLocalYouTubeAction(userId, event);
   void api('/me/onboarding/youtube/event', {
     method: 'POST',
     body: jsonBody({ event }),

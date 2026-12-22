@@ -37,7 +37,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { AppIntroScreen } from '../components/AppIntroScreen';
 import { confirmAction } from '../components/ConfirmModal';
 import { FestivalBannerCard, FestivalHeaderDecoration } from '../components/festival/FestivalDecorations';
-import { fetchPublicYouTubeConfig, openOfficialYouTubeChannel, readCachedYouTubeConfig } from '../services/youtube-api';
+import { fetchPublicYouTubeConfig, openOfficialYouTubeChannel, readCachedYouTubeConfig, DEFAULT_FALLBACK_YOUTUBE_CONFIG } from '../services/youtube-api';
 import { canShowProfileYouTube, type PublicYouTubeConfig } from '../services/youtube-state';
 import { canRateApp, openRatePage, shareApp } from '../services/app-feedback';
 import { openAppLink } from '../services/notifications';
@@ -69,7 +69,7 @@ export function AccountScreen() {
   const [tourOpen, setTourOpen] = useState(false);
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [youtubeConfig, setYoutubeConfig] = useState<PublicYouTubeConfig | null>(null);
+  const [youtubeConfig, setYoutubeConfig] = useState<PublicYouTubeConfig | null>(DEFAULT_FALLBACK_YOUTUBE_CONFIG);
 
   useEffect(() => {
     let active = true;
@@ -226,6 +226,40 @@ export function AccountScreen() {
         </View>
         <FestivalHeaderDecoration />
         <AuthScreen includeTopInset={false} showHeader={false} />
+        {canShowProfileYouTube(youtubeConfig) && youtubeConfig ? (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={`Visit V MOTIV YouTube channel ${youtubeConfig.channelHandle || youtubeConfig.channelName}`}
+            onPress={() => void openOfficialYouTubeChannel(youtubeConfig.channelUrl)}
+            style={[
+              styles.guestYoutubeBar,
+              {
+                backgroundColor: isDark ? '#0B2142' : c.surface,
+                borderTopColor: c.border,
+                paddingBottom: Math.max(insets.bottom, 10) + 74,
+              },
+            ]}
+          >
+            <View style={styles.youtubePlayBox} accessibilityElementsHidden>
+              <Play size={14} color="#FFFFFF" fill="#FFFFFF" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={[styles.guestYoutubeTitle, { color: c.textPrimary }]}>
+                {youtubeConfig.displayName || 'Official V MOTIV YouTube channel'}
+              </Text>
+              {youtubeConfig.channelHandle ? (
+                <Text style={[styles.youtubeHandle, { color: isDark ? c.brandAccent : c.brandNavy }]}>
+                  {youtubeConfig.channelHandle}
+                </Text>
+              ) : null}
+            </View>
+            <View style={[styles.guestYoutubePill, { backgroundColor: c.brandAccent }]}>
+              <Text style={[styles.guestYoutubePillText, { color: c.brandNavy }]}>Subscribe</Text>
+              <ExternalLink size={12} color={c.brandNavy} />
+            </View>
+          </TouchableOpacity>
+        ) : null}
       </View>
     );
   }
@@ -466,6 +500,54 @@ export function AccountScreen() {
           </View>
         </View>
 
+        {/* Section: Follow V MOTIV on YouTube */}
+        {canShowProfileYouTube(youtubeConfig) && youtubeConfig ? (
+          <View style={styles.sectionWrap}>
+            <Text style={[styles.sectionHeader, { color: c.textMuted }]}>FOLLOW V MOTIV ON YOUTUBE</Text>
+            <View
+              style={[
+                styles.youtubeCard,
+                {
+                  backgroundColor: isDark ? '#0B2142' : c.surface,
+                  borderColor: isDark ? 'rgba(247, 181, 3, 0.35)' : c.border,
+                },
+              ]}
+            >
+              <View style={styles.youtubeTopRow}>
+                <View style={styles.youtubePlayBox} accessibilityElementsHidden>
+                  <Play size={17} color="#FFFFFF" fill="#FFFFFF" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.youtubeTitle, { color: c.textPrimary }]}>
+                    {youtubeConfig.displayName || 'Official V MOTIV YouTube channel'}
+                  </Text>
+                  {youtubeConfig.channelHandle ? (
+                    <Text style={[styles.youtubeHandle, { color: isDark ? c.brandAccent : c.brandNavy }]}>
+                      {youtubeConfig.channelHandle}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+
+              <Text style={[styles.youtubeSupporting, { color: c.textSecondary }]}>
+                Explore vehicle tips, useful updates and more.
+              </Text>
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={`Visit YouTube Channel ${youtubeConfig.channelHandle || youtubeConfig.channelName}`}
+                onPress={() => void openOfficialYouTubeChannel(youtubeConfig.channelUrl)}
+                style={[styles.youtubeCtaBtn, { backgroundColor: c.brandAccent }]}
+              >
+                <Play size={14} color={c.brandNavy} fill={c.brandNavy} />
+                <Text style={[styles.youtubeCtaText, { color: c.brandNavy }]}>Visit YouTube Channel</Text>
+                <ExternalLink size={14} color={c.brandNavy} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
+
         {/* Section: Tell people, rate, take the tour */}
         <View style={styles.sectionWrap}>
           <Text style={[styles.sectionHeader, { color: c.textMuted }]}>SHARE & RATE</Text>
@@ -524,54 +606,6 @@ export function AccountScreen() {
             </TouchableOpacity>
           </View>
         </View>
-
-        {/* Section: Follow V MOTIV on YouTube */}
-        {canShowProfileYouTube(youtubeConfig) && youtubeConfig ? (
-          <View style={styles.sectionWrap}>
-            <Text style={[styles.sectionHeader, { color: c.textMuted }]}>FOLLOW V MOTIV ON YOUTUBE</Text>
-            <View
-              style={[
-                styles.youtubeCard,
-                {
-                  backgroundColor: isDark ? '#0B2142' : c.surface,
-                  borderColor: isDark ? 'rgba(247, 181, 3, 0.35)' : c.border,
-                },
-              ]}
-            >
-              <View style={styles.youtubeTopRow}>
-                <View style={styles.youtubePlayBox} accessibilityElementsHidden>
-                  <Play size={17} color="#FFFFFF" fill="#FFFFFF" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.youtubeTitle, { color: c.textPrimary }]}>
-                    {youtubeConfig.displayName || 'Official V MOTIV YouTube channel'}
-                  </Text>
-                  {youtubeConfig.channelHandle ? (
-                    <Text style={[styles.youtubeHandle, { color: isDark ? c.brandAccent : c.brandNavy }]}>
-                      {youtubeConfig.channelHandle}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-
-              <Text style={[styles.youtubeSupporting, { color: c.textSecondary }]}>
-                Explore vehicle tips, useful updates and more.
-              </Text>
-
-              <TouchableOpacity
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityLabel={`Visit YouTube Channel ${youtubeConfig.channelHandle || youtubeConfig.channelName}`}
-                onPress={() => void openOfficialYouTubeChannel(youtubeConfig.channelUrl)}
-                style={[styles.youtubeCtaBtn, { backgroundColor: c.brandAccent }]}
-              >
-                <Play size={14} color={c.brandNavy} fill={c.brandNavy} />
-                <Text style={[styles.youtubeCtaText, { color: c.brandNavy }]}>Visit YouTube Channel</Text>
-                <ExternalLink size={14} color={c.brandNavy} />
-              </TouchableOpacity>
-            </View>
-          </View>
-        ) : null}
 
         {/* Section: Support & Legal */}
         <View style={styles.sectionWrap}>
@@ -916,6 +950,30 @@ const styles = StyleSheet.create({
     color: '#ef4444',
     fontSize: 11,
     fontWeight: '800',
+  },
+  guestYoutubeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    borderTopWidth: 1,
+  },
+  guestYoutubeTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  guestYoutubePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  guestYoutubePillText: {
+    fontSize: 12,
+    fontWeight: '900',
   },
   youtubeCard: {
     borderRadius: radius.lg,

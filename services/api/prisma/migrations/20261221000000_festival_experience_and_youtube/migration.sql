@@ -238,3 +238,21 @@ INSERT INTO "BrandSocialConfig" (
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
 ) ON CONFLICT ("channelKey") DO NOTHING;
+
+-- Seed RBAC permissions for Festival Campaigns & Social/YouTube management on existing databases
+INSERT INTO "Permission" ("id", "key", "description")
+VALUES
+    (gen_random_uuid(), 'festival.manage', 'Create, configure, preview and submit festival celebration campaigns in the Operations portal.'),
+    (gen_random_uuid(), 'festival.publish', 'Approve, reject, publish, pause, resume, cancel and prioritize festival celebration campaigns in Admin.'),
+    (gen_random_uuid(), 'brand_social.manage', 'Configure official V MOTIV social channels and YouTube onboarding settings in Admin.')
+ON CONFLICT ("key") DO NOTHING;
+
+INSERT INTO "RolePermission" ("roleId", "permissionId")
+SELECT r."id", p."id" FROM "Role" r CROSS JOIN "Permission" p
+WHERE p."key" = 'festival.manage' AND r."key"::text IN ('SUPER_ADMIN', 'ADMIN', 'OPERATIONS_MANAGER')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO "RolePermission" ("roleId", "permissionId")
+SELECT r."id", p."id" FROM "Role" r CROSS JOIN "Permission" p
+WHERE p."key" IN ('festival.publish', 'brand_social.manage') AND r."key"::text IN ('SUPER_ADMIN', 'ADMIN')
+ON CONFLICT DO NOTHING;
