@@ -2,7 +2,9 @@
 # Keep Root Directory set to "." (monorepo root) so npm workspaces and package-lock.json resolve cleanly.
 
 [build]
-buildCommand = "npm ci --include-workspace-root -w @vmotiv/api && npm run build -w @vmotiv/api"
+# Railpack runs npm install automatically before buildCommand and mounts cache folders inside node_modules;
+# running `npm ci` again fails with EBUSY on those cache mounts, so only run the workspace build here.
+buildCommand = "npm run build -w @vmotiv/api"
 watchPatterns = [
   "services/api/**",
   "package.json",
